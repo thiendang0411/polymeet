@@ -1,0 +1,265 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>PolyMeet</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="/style.css" />
+</head>
+<body>
+  <div class="bg" aria-hidden="true"><span class="blob b1"></span><span class="blob b2"></span><span class="blob b3"></span></div>
+
+  <!-- ============ 1. Chọn ngôn ngữ (hộp thoại đầu tiên) ============ -->
+  <section id="langScreen" class="screen center hidden">
+    <div class="glass card-lg lang-card">
+      <div class="brand"><span class="logo">P</span> PolyMeet</div>
+      <h1>Choose your language</h1>
+      <p class="lead multi">Chọn ngôn ngữ · 选择语言 · 言語を選択 · 언어 선택 · Choisissez votre langue · Sprache wählen · Elige tu idioma · เลือกภาษา</p>
+      <div id="langRoom" class="room-pill hidden"></div>
+      <label class="search glass-in"><span data-i="search"></span><input id="langSearch" placeholder="Search · Tìm kiếm" autocomplete="off" /></label>
+      <div id="langGrid" class="lang-grid"></div>
+    </div>
+  </section>
+
+  <!-- ============ 2. Trang chủ ============ -->
+  <section id="home" class="screen center hidden">
+    <div class="glass card-lg">
+      <div class="brand-row">
+        <div class="brand"><span class="logo">P</span> PolyMeet</div>
+        <button class="lang-btn" data-action="pick-lang"><span data-i="globe"></span><span class="cur-lang"></span></button>
+      </div>
+      <h1 data-t="home.title"></h1>
+      <p class="lead" data-t="home.lead"></p>
+      <button id="btnCreate" class="btn accent lg block" data-t="home.create"></button>
+      <div class="or"><span data-t="home.or"></span></div>
+      <form id="joinForm" class="row">
+        <input id="joinCode" class="field" data-tp="home.joinPh" autocomplete="off" />
+        <button class="btn" data-t="common.join"></button>
+      </form>
+      <div class="chips">
+        <span class="chip" data-t="home.f1"></span><span class="chip" data-t="home.f2"></span>
+        <span class="chip" data-t="home.f3"></span><span class="chip" data-t="home.f4"></span>
+      </div>
+    </div>
+  </section>
+
+  <!-- ============ 3. Nhập tên ============ -->
+  <section id="prejoin" class="screen center hidden">
+    <form id="prejoinForm" class="glass card-lg">
+      <div class="brand-row">
+        <div class="brand"><span class="logo">P</span> PolyMeet</div>
+        <button type="button" class="lang-btn" data-action="pick-lang"><span data-i="globe"></span><span class="cur-lang"></span></button>
+      </div>
+      <p class="kicker" data-t="pre.invited"></p>
+      <h2 id="pjTitle"></h2>
+      <div id="pjHost" class="badge-host hidden" data-t="pre.youAreHost"></div>
+      <label class="lbl"><span data-t="pre.name"></span>
+        <input id="pjName" class="field" maxlength="40" required data-tp="pre.namePh" />
+      </label>
+      <p class="hint" data-t="pre.langHint"></p>
+      <button class="btn accent lg block" data-t="pre.enter"></button>
+    </form>
+  </section>
+
+  <!-- ============ 4. Phòng chờ ============ -->
+  <section id="lobbyScreen" class="screen center hidden">
+    <div class="glass card-lg center-text">
+      <div class="pulse"><span></span><span></span><b data-i="clock"></b></div>
+      <h2 data-t="wait.title"></h2>
+      <p class="lead" data-t="wait.desc"></p>
+      <p id="waitRoom" class="room-pill"></p>
+      <button id="btnCancelKnock" class="btn" data-t="common.cancel"></button>
+    </div>
+  </section>
+
+  <!-- ============ 5. Thông báo ============ -->
+  <section id="notice" class="screen center hidden">
+    <div class="glass card-lg center-text">
+      <div class="notice-ic" data-i="info"></div>
+      <h2 id="noticeTitle"></h2>
+      <p class="lead" id="noticeText"></p>
+      <button class="btn accent" id="noticeBtn" data-t="notice.home"></button>
+    </div>
+  </section>
+
+  <!-- ============ 6. Ứng dụng ============ -->
+  <section id="app" class="screen hidden">
+    <aside id="sidebar" class="sidebar">
+      <div class="brand-row">
+        <div class="brand"><span class="logo">P</span> PolyMeet</div>
+        <span id="roleBadge" class="role-badge hidden"></span>
+      </div>
+
+      <div class="glass card room-card">
+        <input id="roomTitle" class="room-title" maxlength="60" data-tp="room.titlePh" />
+        <div class="room-code mono" id="roomCode"></div>
+        <button id="btnInvite" class="btn accent block"><span data-i="link"></span><span data-t="room.invite"></span></button>
+      </div>
+
+      <div id="lobbyCard" class="glass card lobby-card hidden">
+        <div class="lobby-head">
+          <span class="dot-pulse"></span><b data-t="lobby.requests"></b><span id="lobbyCount" class="pill">0</span>
+          <button id="btnAdmitAll" class="link" data-t="lobby.admitAll"></button>
+        </div>
+        <ul id="lobbyList" class="lobby-list"></ul>
+      </div>
+
+      <div id="callCard" class="glass card call-card">
+        <div class="call-head">
+          <span class="call-ic" data-i="video"></span>
+          <div><b id="callStatus"></b><small id="callSub"></small></div>
+        </div>
+        <div id="callAvatars" class="avatars"></div>
+        <button id="btnCall" class="btn block"></button>
+      </div>
+
+      <div class="sec-title">
+        <span data-t="people.title"></span><span id="peopleCount" class="pill">1</span>
+        <button id="btnMuteAll" class="link mod-only" data-t="people.muteAll"></button>
+      </div>
+      <ul id="people" class="people"></ul>
+
+      <div class="glass me-card">
+        <span id="meAvatar" class="av"></span>
+        <div class="me-info"><b id="meName"></b><small class="cur-lang"></small></div>
+        <button id="btnSettings" class="icon-btn" data-tt="set.title" data-i="settings"></button>
+        <button id="btnLeaveRoom" class="icon-btn" data-tt="room.leave" data-i="logout"></button>
+      </div>
+    </aside>
+
+    <main class="chat glass">
+      <header class="chat-head">
+        <button id="btnMenu" class="icon-btn only-mobile" data-i="menu"></button>
+        <div class="chat-title">
+          <h3 id="chatTitle"></h3>
+          <div id="langChips" class="lang-chips"></div>
+        </div>
+        <label class="search glass-in"><span data-i="search"></span><input id="search" data-tp="chat.search" /></label>
+        <button id="btnPanel" class="icon-btn" data-tt="chat.panel" data-i="panel"></button>
+        <button id="btnCallTop" class="btn accent sm"><span data-i="video"></span><span id="callTopLabel"></span></button>
+      </header>
+
+      <div id="pinBar" class="pin-bar glass-in hidden">
+        <span data-i="pin"></span>
+        <div class="pin-text"><small data-t="pins.bar"></small><span id="pinText"></span></div>
+        <button id="pinAll" class="btn sm" data-t="pins.all"></button>
+      </div>
+
+      <div id="messages" class="messages"></div>
+
+      <div class="composer-wrap">
+        <div id="typing" class="typing"></div>
+        <div id="replyBar" class="reply-bar hidden"><span></span><button id="cancelReply" class="icon-btn sm" data-i="x"></button></div>
+        <form id="chatForm" class="composer glass-in">
+          <button type="button" id="btnAttach" class="icon-btn" data-tt="chat.attach" data-i="attach"></button>
+          <input type="file" id="fileInput" multiple hidden />
+          <textarea id="chatInput" rows="1" data-tp="chat.placeholder"></textarea>
+          <button type="button" id="btnVoiceMsg" class="icon-btn" data-tt="chat.voice" data-i="mic"></button>
+          <button class="send" data-tt="chat.send" data-i="send"></button>
+        </form>
+      </div>
+      <div id="dropZone" class="drop-zone hidden"><div class="glass" data-t="chat.drop"></div></div>
+    </main>
+
+    <aside id="panel" class="panel-side glass">
+      <div class="panel-top">
+        <nav class="seg glass-in" id="seg">
+          <span class="seg-ind"></span>
+          <button data-tab="call" data-t="tab.call"></button>
+          <button data-tab="pins" data-t="tab.pins"></button>
+          <button data-tab="files" data-t="tab.files"></button>
+          <button data-tab="notes" data-t="tab.notes"></button>
+        </nav>
+        <button id="closePanel" class="icon-btn sm" data-i="x"></button>
+      </div>
+
+      <div class="panes"><div class="track" id="track">
+        <div class="pane" data-pane="call">
+          <div id="callIdle" class="empty">
+            <div class="empty-ic" data-i="video"></div>
+            <b data-t="call.idleTitle"></b>
+            <p data-t="call.idleDesc"></p>
+            <button id="btnCallPanel" class="btn accent"></button>
+          </div>
+          <div id="callLive" class="call-live hidden">
+            <div id="presentBanner" class="present-banner hidden"><span data-i="screen"></span><span id="presentText"></span></div>
+            <div id="grid" class="grid"></div>
+            <div id="subtitles" class="subtitles"></div>
+            <div class="call-ctrls">
+              <button id="cMic" class="cbtn" data-tt="call.mic" data-i="mic"></button>
+              <button id="cCam" class="cbtn" data-tt="call.cam" data-i="video"></button>
+              <button id="cScreen" class="cbtn" data-tt="call.present" data-i="screen"></button>
+              <button id="cStt" class="cbtn on" data-tt="call.stt" data-i="captions"></button>
+              <button id="cTts" class="cbtn" data-tt="call.tts" data-i="speaker"></button>
+              <button id="cHand" class="cbtn" data-tt="call.hand" data-i="hand"></button>
+              <div class="emoji-wrap">
+                <button id="cEmoji" class="cbtn" data-tt="call.react" data-i="smile"></button>
+                <div id="emojiPop" class="emoji-pop glass hidden"></div>
+              </div>
+              <button id="cExpand" class="cbtn" data-tt="call.expand" data-i="expand"></button>
+              <button id="cLeave" class="cbtn danger" data-tt="call.leave" data-i="phoneOff"></button>
+            </div>
+            <div id="floaters" class="floaters"></div>
+          </div>
+        </div>
+        <div class="pane" data-pane="pins"><div id="pinList" class="list"></div></div>
+        <div class="pane" data-pane="files"><div class="pane-scroll"><div id="gallery" class="gallery"></div><div id="fileList" class="list"></div></div></div>
+        <div class="pane" data-pane="notes">
+          <div class="notes-tools">
+            <label class="switch"><input type="checkbox" id="notesOrig" checked /><span></span><em data-t="notes.orig"></em></label>
+            <button id="btnExport" class="btn sm"><span data-i="download"></span><span data-t="notes.export"></span></button>
+          </div>
+          <div id="transcript" class="list transcript"></div>
+        </div>
+      </div></div>
+    </aside>
+  </section>
+
+  <!-- ============ Cài đặt ============ -->
+  <div id="settings" class="modal hidden">
+    <div class="glass modal-card">
+      <header><h3 data-t="set.title"></h3><button class="icon-btn sm" data-close data-i="x"></button></header>
+      <div class="modal-body">
+        <section>
+          <h4 data-t="set.personal"></h4>
+          <div class="set-row"><span data-t="set.language"></span><button class="btn sm" data-action="pick-lang"><span data-i="globe"></span><span class="cur-lang"></span></button></div>
+          <label class="set-row"><span><span data-t="set.tts"></span><small data-t="set.ttsHint"></small></span><span class="switch"><input type="checkbox" id="setTts" /><span></span></span></label>
+          <div class="set-row"><span data-t="set.voice"></span>
+            <select id="setVoice" class="field sm"><option value="auto" data-t="set.voiceAuto"></option><option value="f" data-t="set.voiceF"></option><option value="m" data-t="set.voiceM"></option></select>
+          </div>
+          <div class="set-row"><span><span data-t="set.origVol"></span><small data-t="set.origVolHint"></small></span><input type="range" id="setOrigVol" min="0" max="100" /></div>
+          <div class="set-row"><span data-t="set.speed"></span><input type="range" id="setRate" min="85" max="130" /></div>
+          <label class="set-row"><span data-t="set.showOrig"></span><span class="switch"><input type="checkbox" id="setShowOrig" /><span></span></span></label>
+          <div class="set-row"><span data-t="set.subSize"></span>
+            <select id="setSubSize" class="field sm"><option value="s">A</option><option value="m">A+</option><option value="l">A++</option></select>
+          </div>
+          <p class="engine" id="engineInfo"></p>
+          <a class="btn sm accent hidden" id="adminLink" href="/admin" target="_blank" rel="noopener">🔑 Điền khóa API</a>
+        </section>
+        <section class="mod-only">
+          <h4 data-t="set.host"></h4>
+          <label class="set-row"><span><span data-t="set.lobby"></span><small data-t="set.lobbyHint"></small></span><span class="switch"><input type="checkbox" id="setLobby" /><span></span></span></label>
+          <label class="set-row"><span><span data-t="set.lock"></span><small data-t="set.lockHint"></small></span><span class="switch"><input type="checkbox" id="setLock" /><span></span></span></label>
+          <label class="set-row"><span data-t="set.allowUnmute"></span><span class="switch"><input type="checkbox" id="setUnmute" /><span></span></span></label>
+          <label class="set-row"><span data-t="set.allowShare"></span><span class="switch"><input type="checkbox" id="setShare" /><span></span></span></label>
+          <label class="lbl"><span><span data-t="set.context"></span><small data-t="set.contextHint"></small></span>
+            <textarea id="setContext" class="field" rows="4" data-tp="set.contextPh"></textarea>
+          </label>
+          <div class="row end"><button id="btnSaveContext" class="btn sm" data-t="common.save"></button></div>
+          <button id="btnEndAll" class="btn danger block" data-t="set.endAll"></button>
+        </section>
+      </div>
+    </div>
+  </div>
+
+  <div id="menu" class="menu glass hidden"></div>
+  <div id="scrim" class="scrim hidden"></div>
+  <div id="toasts" class="toasts"></div>
+  <div id="lightbox" class="lightbox hidden"><img alt="" /></div>
+
+  <script src="/socket.io/socket.io.js"></script>
+  <script src="/app.js"></script>
+</body>
+</html>

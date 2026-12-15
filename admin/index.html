@@ -1,0 +1,106 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<title>Khóa API · PolyMeet</title>
+<link rel="stylesheet" href="/style.css">
+<style>
+  .admin-wrap { min-height: 100vh; display: grid; place-items: center; padding: 32px 16px; }
+  .admin { width: min(680px, 100%); padding: 28px; border-radius: 28px; }
+  .admin h1 { font-size: 24px; margin: 0 0 6px; letter-spacing: -.02em; }
+  .admin .lead { color: var(--muted); margin: 0 0 20px; line-height: 1.5; font-size: 14px; }
+  .krow { padding: 14px 16px; border-radius: 18px; margin-bottom: 10px; background: rgba(255,255,255,.55); border: 1px solid rgba(255,255,255,.8); }
+  .khead { display: flex; align-items: center; gap: 10px; margin-bottom: 4px; }
+  .khead b { font-size: 15px; }
+  .kdesc { color: var(--muted); font-size: 12.5px; margin-bottom: 10px; line-height: 1.45; }
+  .kdesc a { color: #c2620a; }
+  .kstate { margin-left: auto; font-size: 12px; padding: 3px 10px; border-radius: 99px; background: rgba(0,0,0,.05); color: var(--muted); white-space: nowrap; }
+  .kstate.on { background: rgba(52,199,89,.15); color: #1f8a3c; }
+  .kin { display: flex; gap: 8px; }
+  .kin input { flex: 1; min-width: 0; height: 40px; border-radius: 12px; border: 1px solid rgba(0,0,0,.08); background: rgba(255,255,255,.85); padding: 0 12px; font: inherit; font-size: 13.5px; }
+  .kin input:focus { outline: 2px solid rgba(255,149,0,.45); outline-offset: 1px; }
+  .tag { font-size: 11px; padding: 2px 8px; border-radius: 99px; background: rgba(255,149,0,.14); color: #b45309; }
+  .actions { display: flex; gap: 10px; margin-top: 18px; flex-wrap: wrap; }
+  .status { margin-top: 16px; font-size: 13px; line-height: 1.6; padding: 12px 14px; border-radius: 14px; background: rgba(255,255,255,.55); display: none; white-space: pre-line; }
+  .status.show { display: block; }
+  .status.err { color: #c0392b; }
+  .note { margin-top: 18px; color: var(--muted); font-size: 12px; line-height: 1.5; }
+</style>
+</head>
+<body>
+<div class="bg"><span class="blob b1"></span><span class="blob b2"></span><span class="blob b3"></span></div>
+<div class="admin-wrap">
+  <form class="admin glass" id="f" autocomplete="off">
+    <h1>Khóa API</h1>
+    <p class="lead">Dán khóa vào ô tương ứng rồi bấm <b>Lưu khóa</b>. Khóa được lưu vào file <code>.env</code> trên máy này và áp dụng ngay, không cần khởi động lại. Ô để trống = giữ nguyên khóa cũ.</p>
+    <div id="rows"></div>
+    <div class="actions">
+      <button class="btn accent" type="submit">Lưu khóa</button>
+      <button class="btn" type="button" id="test">Thử khóa & đo tốc độ</button>
+      <a class="btn" href="/">Về PolyMeet</a>
+    </div>
+    <div class="status" id="st"></div>
+    <p class="note">Trang này chỉ mở được trên máy chạy server (localhost), hoặc trên máy chủ khi nhập đúng mật khẩu quản trị (ADMIN_PASSWORD). Người vào qua link mời không truy cập được. Khóa không bao giờ được gửi lại trình duyệt — chỉ hiện 4 ký tự cuối.</p>
+  </form>
+</div>
+<script>
+const KEYS = [
+  ['ANTHROPIC_API_KEY', 'Claude (Anthropic)', 'Dịch chuẩn, hiểu ngữ cảnh, giữ thuật ngữ — khuyên dùng nhất', 'https://console.anthropic.com/settings/keys', 'Dịch'],
+  ['GOOGLE_TRANSLATE_API_KEY', 'Google Cloud Translation', 'Dịch nhanh nhất cho phụ đề đang nói', 'https://console.cloud.google.com/apis/credentials', 'Dịch'],
+  ['DEEPL_API_KEY', 'DeepL', 'Dịch tự nhiên cho các ngôn ngữ châu Âu, Nhật, Hàn, Trung', 'https://www.deepl.com/your-account/keys', 'Dịch'],
+  ['ELEVENLABS_API_KEY', 'ElevenLabs', 'Giọng đọc AI tự nhiên nhất, độ trễ thấp', 'https://elevenlabs.io/app/settings/api-keys', 'Giọng'],
+  ['OPENAI_API_KEY', 'OpenAI', 'Giọng đọc AI thay thế (gpt-4o-mini-tts)', 'https://platform.openai.com/api-keys', 'Giọng'],
+];
+const rows = document.getElementById('rows'), st = document.getElementById('st');
+for (const [k, name, desc, url, tag] of KEYS) {
+  const d = document.createElement('div'); d.className = 'krow';
+  d.innerHTML = `<div class="khead"><b></b><span class="tag"></span><span class="kstate" data-s="${k}">Chưa có</span></div>
+    <div class="kdesc"></div>
+    <div class="kin"><input type="password" name="${k}" spellcheck="false" placeholder="Dán khóa ${name} vào đây"><button class="btn sm" type="button" data-clear="${k}">Xóa</button></div>`;
+  d.querySelector('b').textContent = name; d.querySelector('.tag').textContent = tag;
+  const dd = d.querySelector('.kdesc'); dd.textContent = desc + ' · ';
+  const a = document.createElement('a'); a.href = url; a.target = '_blank'; a.rel = 'noopener noreferrer'; a.textContent = 'Lấy khóa ở đây'; dd.append(a);
+  rows.append(d);
+}
+const show = (txt, err) => { st.textContent = txt; st.className = 'status show' + (err ? ' err' : ''); };
+const NAMES = { gfree: 'Google miễn phí', mymemory: 'MyMemory', google: 'Google Cloud', deepl: 'DeepL', claude: 'Claude', elevenlabs: 'ElevenLabs', openai: 'OpenAI' };
+function render(s) {
+  for (const [k, v] of Object.entries(s.keys)) {
+    const el = document.querySelector(`[data-s="${k}"]`);
+    el.textContent = v.set ? `Đã có ${v.hint}` : 'Chưa có'; el.classList.toggle('on', v.set);
+  }
+  return `Đang dùng → dịch nhanh: ${NAMES[s.translate.fast] || s.translate.fast} · dịch chuẩn: ${NAMES[s.translate.quality] || s.translate.quality} · giọng đọc: ${NAMES[s.tts] || 'giọng trình duyệt'}`;
+}
+async function api(path, body) {
+  const r = await fetch(path, body ? { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) } : {});
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(j.error || `Lỗi ${r.status}`);
+  return j;
+}
+api('/api/admin/keys').then((s) => show(render(s))).catch((e) => show(e.message, true));
+document.getElementById('f').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const set = {};
+  for (const i of rows.querySelectorAll('input')) if (i.value.trim()) set[i.name] = i.value.trim();
+  if (!Object.keys(set).length) return show('Chưa dán khóa nào.', true);
+  try { const s = await api('/api/admin/keys', { set }); rows.querySelectorAll('input').forEach((i) => (i.value = '')); show('✓ Đã lưu và áp dụng.\n' + render(s)); }
+  catch (err) { show(err.message, true); }
+});
+rows.addEventListener('click', async (e) => {
+  const k = e.target.dataset.clear; if (!k) return;
+  if (!confirm('Xóa khóa này khỏi file .env?')) return;
+  try { show('✓ Đã xóa.\n' + render(await api('/api/admin/keys', { clear: [k] }))); } catch (err) { show(err.message, true); }
+});
+document.getElementById('test').addEventListener('click', async () => {
+  show('Đang thử…');
+  try {
+    const r = await api('/api/admin/test', {});
+    const line = (label, x) => x.error ? `✗ ${label} (${NAMES[x.provider] || x.provider}): ${x.error}` : x.provider ? `✓ ${label} (${NAMES[x.provider] || x.provider}): ${x.ms} ms${x.text ? ' — ' + x.text : ''}` : `– ${label}: dùng giọng trình duyệt (chưa có khóa)`;
+    show([line('Dịch nhanh', r.fast), line('Dịch chuẩn', r.quality), line('Giọng đọc (tới âm thanh đầu tiên)', r.tts)].join('\n'), [r.fast, r.quality, r.tts].some((x) => x.error));
+  } catch (err) { show(err.message, true); }
+});
+</script>
+</body>
+</html>

@@ -1,0 +1,30 @@
+# Render Blueprint (gói Free): Dashboard → New → Blueprint → chọn repo này.
+# Gói Free: ngủ sau 15 phút không ai dùng (mở lại mất ~1 phút), dữ liệu trên đĩa mất khi khởi động lại.
+# Link mời vẫn dùng được sau khi khởi động lại nhờ mã phòng tự ký bằng ROOM_SECRET.
+services:
+  - type: web
+    name: polymeet
+    runtime: node
+    plan: free
+    region: singapore
+    buildCommand: npm ci --omit=dev
+    startCommand: node server.js
+    healthCheckPath: /healthz
+    envVars:
+      - key: NODE_VERSION
+        value: "24"
+      - key: ROOM_SECRET
+        generateValue: true   # giữ nguyên qua các lần khởi động lại -> link mời và quyền chủ phòng không bị mất
+      - key: ADMIN_PASSWORD
+        generateValue: true   # xem trong tab Environment, dùng để mở /admin
+      # Khóa API: điền trong tab Environment của Render (gói Free không giữ khóa nhập qua /admin sau khi khởi động lại)
+      - key: ANTHROPIC_API_KEY
+        sync: false
+      - key: GOOGLE_TRANSLATE_API_KEY
+        sync: false
+      - key: DEEPL_API_KEY
+        sync: false
+      - key: ELEVENLABS_API_KEY
+        sync: false
+      - key: OPENAI_API_KEY
+        sync: false

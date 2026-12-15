@@ -1,0 +1,53 @@
+> **Điền khóa API:** mở http://localhost:3000/admin trên máy chạy server (hoặc Cài đặt → 🔑 Điền khóa API). Khóa lưu vào `.env` và áp dụng ngay, không cần khởi động lại. Trang này bị chặn khi truy cập qua link công khai.
+
+# PolyMeet — Họp & chat quốc tế, phiên dịch tức thì, giọng đọc AI
+
+Mỗi người chọn **ngôn ngữ của mình** ngay khi mở link mời. Toàn bộ giao diện, tin nhắn, phụ đề và giọng đọc đều theo ngôn ngữ đó.
+
+## Chạy
+```
+npm install
+npm start
+```
+Mở http://localhost:3000 → **Tạo phòng họp** → **Sao chép link mời** gửi cho đối tác.
+
+## Khóa API (quyết định tốc độ và chất lượng)
+Không có khóa, app vẫn chạy bằng nguồn dịch miễn phí (Google Translate công khai, MyMemory) và giọng đọc của trình duyệt. Muốn dùng cho họp thật với đối tác, nên đặt:
+
+| Biến môi trường | Dùng cho | Ghi chú |
+|---|---|---|
+| `GOOGLE_TRANSLATE_API_KEY` | Phụ đề **tức thì** khi đang nói (~0,1–0,2 giây) | Google Cloud Translation v2 |
+| `ANTHROPIC_API_KEY` | Bản dịch **chuẩn** cho câu hoàn chỉnh và chat, hiểu ngữ cảnh/thuật ngữ, dịch giao diện chất lượng cao | Mặc định model `claude-haiku-5-5` (`TRANSLATE_MODEL`) |
+| `DEEPL_API_KEY` | Thay thế/dự phòng cho Google (các cặp châu Âu, Nhật, Hàn, Trung) | Khóa `:fx` tự dùng gói Free |
+| `ELEVENLABS_API_KEY` | **Giọng AI tự nhiên**, đọc liền mạch (ưu tiên) | Model `eleven_flash_v2_5`, stream |
+| `OPENAI_API_KEY` | Giọng AI thay thế (`gpt-4o-mini-tts`) | Dùng khi không có ElevenLabs |
+
+```powershell
+$env:GOOGLE_TRANSLATE_API_KEY="..."; $env:ANTHROPIC_API_KEY="sk-ant-..."; $env:ELEVENLABS_API_KEY="..."; npm start
+```
+
+Tuỳ chọn khác:
+- `TRANSLATE_FAST_ORDER` / `TRANSLATE_QUALITY_ORDER`: thứ tự nhà cung cấp, vd. `google,deepl,gfree,claude,mymemory`
+- `TRANSLATE_FREE_GOOGLE=0`: tắt nguồn Google Translate công khai (không chính thức)
+- `ELEVENLABS_VOICES_FEMALE` / `ELEVENLABS_VOICES_MALE`, `OPENAI_VOICES_FEMALE` / `OPENAI_VOICES_MALE`: danh sách voice id, cách nhau bởi dấu phẩy
+- `I18N_PREWARM=0`: không dịch sẵn giao diện lúc khởi động (chỉ chạy khi có khóa trả phí)
+- `MYMEMORY_EMAIL`, `MAX_FILE_MB` (mặc định 50), `PORT`
+
+## Tính năng
+- **Link mời → chọn ngôn ngữ trước tiên**, giao diện tự hiển thị theo ngôn ngữ đó (18 ngôn ngữ; tiếng Anh/Việt có sẵn, ngôn ngữ khác server dịch một lần rồi lưu)
+- **Phòng chờ**: chủ phòng duyệt / từ chối / cho vào tất cả; khách đã duyệt quay lại không phải chờ
+- **Quyền chủ phòng**: tắt mic (kèm khoá không cho tự bật), tắt camera, dừng chia sẻ màn hình, hạ tay, tắt mic tất cả, mời ra (cấm vào lại), đặt đồng chủ phòng, khoá phòng, bật/tắt quyền chia sẻ màn hình, kết thúc họp cho mọi người
+- **Bối cảnh & thuật ngữ cuộc họp**: chủ phòng nhập tên công ty, sản phẩm, từ chuyên ngành để bản dịch dùng đúng thuật ngữ (dùng khi có Claude)
+- **Phiên dịch giọng nói**: câu đang nói được dịch nhanh mỗi ~250ms, câu hoàn chỉnh được dịch lại bản chuẩn (streaming)
+- **Giọng đọc AI liền mạch**: đọc cả câu, tải trước câu kế tiếp, tự tăng tốc nhẹ khi tồn câu, mỗi người nói một giọng; giọng gốc tự hạ âm lượng như phiên dịch cabin
+- **Trình chiếu**: chia sẻ màn hình tự chuyển mọi người sang chế độ sân khấu, ghim người, toàn màn hình, hình-trong-hình
+- Chat tự dịch (xem bản gốc), trả lời, ghim, thả cảm xúc, @nhắc tên, tìm kiếm, gửi file/ảnh/tin nhắn thoại
+- Biên bản song ngữ và xuất file .txt (ghim + lời nói + chat)
+- Giao diện Glassmorphism, tab trượt, hiệu ứng chuyển màn hình
+
+## Lưu ý khi dùng thật
+- Micro/camera cần **HTTPS**: dùng `cloudflared tunnel --url http://localhost:3000` hoặc deploy lên VPS/Render/Railway.
+- Nhận dạng giọng nói cần **Chrome hoặc Edge**. Không có khóa giọng AI thì nên dùng **Edge** (giọng "Natural" của Microsoft nghe tự nhiên hơn hẳn).
+- Lệnh của chủ phòng với mic/camera được thực thi ở máy người nhận và server (media đi trực tiếp giữa các máy, WebRTC mesh), phù hợp ~2–6 người; đông hơn nên dùng SFU (LiveKit, mediasoup).
+- Mạng công ty/4G khắt khe có thể cần **TURN server**: thêm vào `ICE` trong `public/app.js`.
+- Phòng, tin nhắn, ghim lưu trong `data/rooms`; file trong `uploads/`; bản dịch giao diện trong `data/i18n`.
