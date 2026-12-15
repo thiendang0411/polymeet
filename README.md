@@ -42,7 +42,10 @@ Tuỳ chọn khác:
 - **Giọng đọc AI liền mạch**: đọc cả câu, tải trước câu kế tiếp, tự tăng tốc nhẹ khi tồn câu, mỗi người nói một giọng; giọng gốc tự hạ âm lượng như phiên dịch cabin
 - **Trình chiếu**: chia sẻ màn hình tự chuyển mọi người sang chế độ sân khấu, ghim người, toàn màn hình, hình-trong-hình
 - Chat tự dịch (xem bản gốc), trả lời, ghim, thả cảm xúc, @nhắc tên, tìm kiếm, gửi file/ảnh/tin nhắn thoại
-- Biên bản song ngữ và xuất file .txt (ghim + lời nói + chat)
+- **Biên bản AI** (tab Biên bản): Claude tóm tắt nội dung chat và lời nói, rút ra kết luận, phân công việc cho từng thành viên (người thực hiện, thời hạn, mức ưu tiên); tải file **Word** theo thể thức văn bản hành chính (A4, lề 2/2/3/1,5 cm, Times New Roman, quốc hiệu, bảng phân công, chữ ký). Model mặc định `claude-opus-5-5` (`MINUTES_MODEL`)
+- **Gửi biên bản qua email**: khi rời phòng hoặc khi chủ phòng bấm *Kết thúc cuộc họp cho mọi người*, mỗi người được hỏi có muốn nhận biên bản qua email; biên bản (kèm file Word, theo ngôn ngữ của người nhận) được gửi khi cuộc họp kết thúc
+- **Lịch sử cuộc họp** (`/admin/history`): lưu toàn bộ chat (cả tin riêng), lời nói và biên bản của mọi cuộc họp đã kết thúc; tìm theo nội dung, người, ngày; tải Word / .txt. Đặt `ADMIN_EMAIL` để mỗi cuộc họp còn được gửi bản lưu (Word + .txt + .json) về email quản trị
+- Số tin chưa đọc hiện trên tiêu đề và biểu tượng tab trình duyệt
 - Giao diện Glassmorphism, tab trượt, hiệu ứng chuyển màn hình
 
 ## Lưu ý khi dùng thật
@@ -51,6 +54,16 @@ Tuỳ chọn khác:
 - Lệnh của chủ phòng với mic/camera được thực thi ở máy người nhận và server (media đi trực tiếp giữa các máy, WebRTC mesh), phù hợp ~2–6 người; đông hơn nên dùng SFU (LiveKit, mediasoup).
 - Mạng công ty/4G khắt khe có thể cần **TURN server**: thêm vào `ICE` trong `public/app.js`.
 - Phòng, tin nhắn, ghim lưu trong `data/rooms`; file trong `uploads/`; bản dịch giao diện trong `data/i18n`.
+
+## Gửi email biên bản
+| Biến | Ý nghĩa |
+|---|---|
+| `BREVO_API_KEY` | Khuyên dùng: miễn phí 300 thư/ngày, chỉ cần xác minh 1 địa chỉ gửi (Gmail cũng được). Chạy được trên Render Free |
+| `RESEND_API_KEY` | Thay thế; cần xác minh tên miền để gửi cho người khác |
+| `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASS` | Máy chủ SMTP riêng (Render Free chặn cổng SMTP) |
+| `MAIL_FROM` | Địa chỉ người gửi đã xác minh, ví dụ `ten@gmail.com` |
+| `ADMIN_EMAIL` | Nhận bản lưu mỗi cuộc họp (Word + toàn bộ chat) |
+| `MEETING_END_GRACE_SEC` | Số giây chờ sau khi người cuối cùng rời phòng mới chốt cuộc họp (mặc định 120) |
 
 ## Đưa lên mạng miễn phí (Render Free)
 

@@ -39,6 +39,7 @@
     <div class="actions">
       <button class="btn accent" type="submit">Lưu khóa</button>
       <button class="btn" type="button" id="test">Thử khóa & đo tốc độ</button>
+      <a class="btn" href="/admin/history">Lịch sử cuộc họp</a>
       <a class="btn" href="/">Về PolyMeet</a>
     </div>
     <div class="status" id="st"></div>
@@ -52,6 +53,10 @@ const KEYS = [
   ['DEEPL_API_KEY', 'DeepL', 'Dịch tự nhiên cho các ngôn ngữ châu Âu, Nhật, Hàn, Trung', 'https://www.deepl.com/your-account/keys', 'Dịch'],
   ['ELEVENLABS_API_KEY', 'ElevenLabs', 'Giọng đọc AI tự nhiên nhất, độ trễ thấp', 'https://elevenlabs.io/app/settings/api-keys', 'Giọng'],
   ['OPENAI_API_KEY', 'OpenAI', 'Giọng đọc AI thay thế (gpt-4o-mini-tts)', 'https://platform.openai.com/api-keys', 'Giọng'],
+  ['BREVO_API_KEY', 'Brevo', 'Gửi biên bản qua email (miễn phí 300 thư/ngày, chỉ cần xác minh địa chỉ gửi) — chạy được trên Render Free', 'https://app.brevo.com/settings/keys/api', 'Email'],
+  ['RESEND_API_KEY', 'Resend', 'Gửi email thay thế (cần xác minh tên miền để gửi cho người khác)', 'https://resend.com/api-keys', 'Email'],
+  ['MAIL_FROM', 'Địa chỉ gửi (MAIL_FROM)', 'Email người gửi đã xác minh trong Brevo/Resend, ví dụ ten@gmail.com', 'https://app.brevo.com/senders/list', 'Email'],
+  ['ADMIN_EMAIL', 'Email lưu trữ (ADMIN_EMAIL)', 'Mỗi cuộc họp kết thúc, gửi bản lưu toàn bộ chat + biên bản về địa chỉ này', 'https://app.brevo.com/', 'Lịch sử'],
 ];
 const rows = document.getElementById('rows'), st = document.getElementById('st');
 for (const [k, name, desc, url, tag] of KEYS) {

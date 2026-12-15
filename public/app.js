@@ -26,6 +26,8 @@
 
   // ================= icons =================
   const ICONS = {
+    sparkle: '<path d="M12 3l1.9 5.1L19 10l-5.1 1.9L12 17l-1.9-5.1L5 10l5.1-1.9z"/><path d="M19 3v4M21 5h-4"/>',
+    mail: '<rect x="2" y="4" width="20" height="16" rx="2"/><path d="m22 7-10 6L2 7"/>',
     attach: '<path d="m21.4 11.1-9.2 9.2a6 6 0 0 1-8.5-8.5l9.2-9.2a4 4 0 0 1 5.7 5.7l-9.2 9.2a2 2 0 0 1-2.8-2.8l8.5-8.5"/>',
     mic: '<rect x="9" y="2" width="6" height="12" rx="3"/><path d="M19 10v1a7 7 0 0 1-14 0v-1M12 18v4"/>',
     micOff: '<rect x="9" y="2" width="6" height="12" rx="3"/><path d="M19 10v1a7 7 0 0 1-14 0v-1M12 18v4M2 2l20 20"/>',
@@ -191,7 +193,7 @@
     $('#sheetBody').replaceChildren(...body);
     $('#sheet').classList.remove('hidden');
   }
-  const closeSheet = () => $('#sheet').classList.add('hidden');
+  const closeSheet = () => { $('#sheet').classList.add('hidden'); const f = S.onSheetClose; S.onSheetClose = null; f?.(); };
   $('#sheet').addEventListener('click', (e) => { if (e.target.id === 'sheet' || e.target.closest('[data-close]')) closeSheet(); });
 
   // ================= cuộc họp gần đây (mở nhiều cuộc họp cùng lúc) =================
@@ -223,6 +225,8 @@
       S.lang = nav.find((l) => NATIVE[l]) || 'en';
     }
     await loadLang(S.lang);
+    const flash = sessionStorage.getItem('pm_flash');
+    if (flash) { sessionStorage.removeItem('pm_flash'); setTimeout(() => toast(flash, { ms: 7000 }), 400); }
     const m = location.pathname.match(/^\/r\/([a-z0-9-]{4,40})$/);
     if (m) {
       S.roomId = m[1];
@@ -308,7 +312,7 @@
 
   // ================= join / lobby =================
   function connect() {
-    socket.emit('join', { room: S.roomId, name: S.name, lang: S.lang, hostKey: S.hostKey, guestToken: S.guestToken, voice: S.prefs.myVoice }, (res) => {
+    socket.emit('join', { room: S.roomId, name: S.name, lang: S.lang, hostKey: S.hostKey, guestToken: S.guestToken, voice: S.prefs.myVoice, tz: Intl.DateTimeFormat().resolvedOptions().timeZone }, (res) => {
       if (res.error === 'notfound') return notice('err.notfoundTitle', 'err.notfound');
       if (res.error === 'locked') return notice('err.lockedTitle', 'err.locked');
       if (res.error === 'banned') return notice('err.kickedTitle', 'err.banned');
@@ -345,6 +349,8 @@
     teardownCall(false);
     S.users.clear(); S.msgs.clear(); S.pending.clear(); S.lastMsg = null; S.caps.clear();
     S.me = res.self; S.session = res.session; S.room = res.room; S.joined = true;
+    if (S.meeting?.id !== res.meeting?.id) S.minutes = null;
+    S.meeting = res.meeting || null;
     S.ann = new Map(Object.entries(res.annotations || {}));
     if (res.guestToken) { S.guestToken = res.guestToken; localStorage.setItem(`pm_guest_${S.roomId}`, res.guestToken); }
     for (const u of res.users) S.users.set(u.id, u);
@@ -360,6 +366,7 @@
     renderRoom(); renderPeople(); renderPins(); renderFiles(); renderCallCard(); renderLobby();
     selectTab($('.seg button.active')?.dataset.tab || 'pins', false);
     rememberRoom();
+    renderMinutes(S.minutes);
     if (wasInCall) joinCall();
   }
   function applyMe() {
@@ -376,7 +383,7 @@
   function rerenderAll() {
     applyI18n(); applyMe(); renderRoom(); renderPeople(); renderCallCard(); renderLobby(); renderPins(); renderFiles();
     renderConv();
-    updateStage(); applyVolumes(); renderRoles();
+    updateStage(); applyVolumes(); renderRoles(); renderMinutes(S.minutes);
   }
 
   // ================= room & settings =================
@@ -385,7 +392,7 @@
     if (document.activeElement !== $('#roomTitle')) $('#roomTitle').value = title;
     renderChatTitle();
     $('#stageTitle').textContent = title || t('room.untitled');
-    document.title = `${title || t('room.untitled')} · PolyMeet`;
+    updateTabBadge();
   }
   $('#roomTitle').addEventListener('keydown', (e) => { if (e.key === 'Enter') e.target.blur(); });
   $('#roomTitle').addEventListener('change', (e) => socket.emit('room-settings', { title: e.target.value }));
@@ -675,7 +682,65 @@
     teardownCall(true); S.joined = false;
     setTimeout(() => socket.disconnect(), 50);
   }
-  $('#btnLeaveRoom').onclick = () => { if (confirm(t(amMod() ? 'confirm.leaveRoom' : 'confirm.leaveRoomGuest'))) { leaveRoom(); setTimeout(() => { location.href = '/'; }, 150); } };
+  const goHome = () => setTimeout(() => { location.href = '/'; }, 150);
+  $('#btnLeaveRoom').onclick = () => leaveDialog();
+  /** Rời phòng: hỏi có muốn nhận biên bản cuộc họp qua email không */
+  function leaveDialog() {
+    const mail = !!S.meeting?.mail;
+    const leave = () => { closeSheet(); leaveRoom(); goHome(); };
+    openSheet(t('leave.title'),
+      h('p', { class: 'lead sm' }, t(amMod() ? 'confirm.leaveRoom' : 'confirm.leaveRoomGuest')),
+      mail ? h('div', { class: 'mail-ask' }, h('span', { class: 'ic', html: icon('mail') }), h('span', {}, t('mail.ask'))) : '',
+      h('div', { class: 'col-btns' },
+        mail ? h('button', { class: 'btn accent block', onclick: () => emailForm(leave) }, h('span', { html: icon('mail') }), t('mail.yes')) : '',
+        h('button', { class: `btn block${mail ? '' : ' accent'}`, onclick: leave }, t(mail ? 'mail.noLeave' : 'room.leave')),
+        S.me?.role === 'host' ? h('button', { class: 'btn block danger', onclick: () => { if (confirm(t('meeting.endConfirm'))) { socket.emit('mod', { action: 'endMeeting' }); S.endedByMe = true; } } }, t('meeting.endAll')) : '',
+        h('button', { class: 'btn block ghost', 'data-close': '' }, t('common.cancel'))));
+  }
+  /** Ô nhập email; gửi đăng ký nhận biên bản (gửi khi cuộc họp kết thúc) */
+  function emailForm(after) {
+    const meeting = S.meeting, uid = S.me?.uid, lang = S.lang, roomId = S.roomId;
+    const inp = h('input', { class: 'field', type: 'email', inputmode: 'email', autocomplete: 'email', required: '', placeholder: 'name@example.com', value: localStorage.getItem('pm_email') || '' });
+    const err = h('p', { class: 'hint err hidden' });
+    const btn = h('button', { class: 'btn accent block', type: 'submit' }, h('span', { html: icon('send') }), t('mail.send'));
+    const form = h('form', { class: 'mail-form', onsubmit: async (e) => {
+      e.preventDefault();
+      const email = inp.value.trim();
+      if (!/^[^\s@]+@[^\s@]+\.[a-z]{2,}$/i.test(email)) { err.textContent = t('mail.bad'); err.classList.remove('hidden'); return; }
+      btn.disabled = true; err.classList.add('hidden');
+      try {
+        const r = await fetch('/api/minutes/email', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ room: roomId, meeting: meeting.id, mkey: meeting.mkey, uid, email, lang }) });
+        const j = await r.json().catch(() => ({}));
+        if (!r.ok) throw new Error(j.error || 'fail');
+        localStorage.setItem('pm_email', email);
+        const msg = t(j.when === 'now' ? 'mail.sentNow' : 'mail.queued', { email });
+        toast(msg, { ms: 6000 }); sessionStorage.setItem('pm_flash', msg);
+        S.onSheetClose = null; after();
+      } catch (x) {
+        btn.disabled = false;
+        err.textContent = t(x.message === 'nomail' ? 'mail.notSetup' : x.message === 'rate' ? 'mail.rate' : x.message === 'email' ? 'mail.bad' : 'mail.fail');
+        err.classList.remove('hidden');
+      }
+    } }, h('label', { class: 'lbl' }, t('mail.label')), inp, err, btn, h('button', { class: 'btn block ghost', type: 'button', onclick: () => { S.onSheetClose = null; after(); } }, t('mail.skip')));
+    openSheet(t('mail.title'), h('p', { class: 'lead sm' }, t('mail.desc')), form);
+    setTimeout(() => inp.focus(), 60);
+  }
+  // Chủ phòng kết thúc cuộc họp: mọi người được hỏi có muốn nhận biên bản qua email
+  socket.on('meeting-ended', ({ by }) => {
+    S.joined = false; teardownCall(true);
+    S.onSheetClose = () => goHome();
+    const finish = () => { closeSheet(); goHome(); };
+    if (!S.meeting?.mail) {
+      openSheet(t('meeting.endedTitle'), h('p', { class: 'lead sm' }, t('meeting.ended', { by })), h('button', { class: 'btn accent block', onclick: finish }, t('common.ok')));
+      return;
+    }
+    openSheet(t('meeting.endedTitle'),
+      h('p', { class: 'lead sm' }, t(S.endedByMe ? 'meeting.endedMe' : 'meeting.ended', { by })),
+      h('div', { class: 'mail-ask' }, h('span', { class: 'ic', html: icon('mail') }), h('span', {}, t('mail.ask'))),
+      h('div', { class: 'col-btns' },
+        h('button', { class: 'btn accent block', onclick: () => { S.onSheetClose = () => goHome(); emailForm(finish); } }, h('span', { html: icon('mail') }), t('mail.yes')),
+        h('button', { class: 'btn block', onclick: finish }, t('mail.no'))));
+  });
   function openDrawer() { $('#sidebar').classList.add('open'); $('#scrim').classList.remove('hidden'); }
   function closeDrawers() { $('#sidebar').classList.remove('open'); $('#scrim').classList.add('hidden'); closeMenu(); if (isMobile() || S.inCall || innerWidth <= 1200) $('#app').classList.add('no-panel'); setNav('chat'); }
   $('#btnMenu').onclick = openDrawer;
@@ -693,6 +758,7 @@
     $('.seg-ind').style.transform = `translateX(${-rtl * i * 100}%)`;
     $$('.pane').forEach((p) => p.classList.toggle('active', p.dataset.pane === tab));
     if (!animate) requestAnimationFrame(() => (track.style.transition = ''));
+    if (tab === 'notes' && S.joined) loadMinutes(false);
   }
   $$('#seg button').forEach((b) => (b.onclick = () => selectTab(b.dataset.tab)));
   function openPanel(tab) { $('#app').classList.remove('no-panel'); if (tab) selectTab(tab); }
@@ -726,7 +792,7 @@
 
   function openConv(key) {
     if (key !== 'group') S.dmOpen.add(key);
-    S.conv = key; S.unread.delete(key);
+    S.conv = key; S.unread.delete(key); S.unseenHere = 0;
     setReply(null);
     renderConv();
     if (S.inCall) showChat(true);
@@ -737,7 +803,7 @@
     box.innerHTML = ''; S.lastMsg = null;
     for (const m of S.msgs.values()) if (convOf(m) === S.conv && (S.conv === 'group' || m.type !== 'system')) drawMsg(m);
     scrollMsgs();
-    renderConvBar(); renderChatTitle(); renderComposerLock(); renderPins();
+    renderConvBar(); renderChatTitle(); renderComposerLock(); renderPins(); updateTabBadge();
     $('#pinBar').classList.toggle('in-dm', S.conv !== 'group');
   }
   function renderChatTitle() {
@@ -940,10 +1006,41 @@
     bumpUnread(m);
     if (m.dm && (convOf(m) !== S.conv || !chatVisible())) toast(t('dm.new', { name: m.name }), { ms: 6000, actions: [[t('dm.view'), () => openConv(convOf(m)), 'accent']] });
     if (isMention(m)) { beep(1046); if (convOf(m) !== S.conv || !chatVisible() || document.hidden) toast(t('chat.mentioned', { name: m.name }), { ms: 6000, actions: [[t('dm.view'), () => { openConv(convOf(m)); setTimeout(() => jumpTo(m.id), 50); }, 'accent']] }); }
-    if (document.hidden) { unseen++; document.title = `(${unseen}) ${S.room?.title || 'PolyMeet'}`; }
+    if (document.hidden || convOf(m) !== S.conv || !chatVisible()) { if (convOf(m) === S.conv) S.unseenHere++; }
+    updateTabBadge();
+    if (!m.dm && S.minutes && isNotesOpen()) scheduleMinutes();
   });
-  let unseen = 0;
-  document.addEventListener('visibilitychange', () => { if (!document.hidden && unseen) { unseen = 0; renderRoom(); } });
+  // ----- số tin chưa đọc trên tab trình duyệt (tiêu đề + biểu tượng) -----
+  S.unseenHere = 0;
+  const isNotesOpen = () => !$('#app').classList.contains('no-panel') && $('.pane.active')?.dataset.pane === 'notes';
+  function unreadTotal() { let n = S.unseenHere; for (const v of S.unread.values()) n += v; return n; }
+  let favBase = null, favLast = -1;
+  function drawFavicon(n) {
+    if (n === favLast) return; favLast = n;
+    const c = document.createElement('canvas'); c.width = c.height = 64;
+    const g = c.getContext('2d');
+    const grd = g.createLinearGradient(0, 0, 64, 64); grd.addColorStop(0, '#ff9f0a'); grd.addColorStop(1, '#ff375f');
+    g.fillStyle = grd; g.beginPath(); g.roundRect(4, 4, 56, 56, 16); g.fill();
+    g.fillStyle = '#fff'; g.font = 'bold 34px system-ui, sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText('P', 32, 35);
+    if (n > 0) {
+      const txt = n > 99 ? '99+' : String(n);
+      g.fillStyle = '#e11d48'; g.strokeStyle = '#fff'; g.lineWidth = 4;
+      const w = Math.max(34, 14 + txt.length * 15);
+      g.beginPath(); g.roundRect(64 - w, 0, w, 34, 17); g.fill(); g.stroke();
+      g.fillStyle = '#fff'; g.font = 'bold 24px system-ui, sans-serif'; g.fillText(txt, 64 - w / 2, 18);
+    }
+    $('#favicon').href = c.toDataURL('image/png');
+  }
+  function updateTabBadge() {
+    if (!S.me) return;
+    if (!document.hidden && chatVisible()) S.unseenHere = 0;
+    const n = unreadTotal();
+    const base = `${S.room?.title || t('room.untitled')} · PolyMeet`;
+    document.title = n ? `(${n}) ${base}` : base;
+    drawFavicon(n);
+  }
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) updateTabBadge(); });
+  addEventListener('focus', () => updateTabBadge());
   function replaceMsg(tmp, m) {
     const el = byId(`m-${tmp.id}`);
     if (tmp.localUrl) m.localUrl = tmp.localUrl;
@@ -1309,6 +1406,7 @@
   function showChat(on) {
     const app = $('#app');
     if (isMobile()) app.classList.toggle('chat-open', on); else app.classList.toggle('chat-off', !on);
+    if (on) setTimeout(updateTabBadge, 0);
     if (on) { S.callUnread = 0; $('#cChatBadge').classList.add('hidden'); scrollMsgs(); }
     $('#cChat').classList.toggle('on', on);
   }
@@ -1759,6 +1857,70 @@
     playing = null;
     if ('speechSynthesis' in window) speechSynthesis.cancel();
   }
+
+  // ================= Biên bản AI =================
+  let mnBusy = false, mnTimer = null;
+  function scheduleMinutes() { clearTimeout(mnTimer); mnTimer = setTimeout(() => loadMinutes(false), 25000); }
+  function loadMinutes(force) {
+    if (!S.joined || mnBusy) return;
+    mnBusy = true; clearTimeout(mnTimer);
+    $('#btnMinutes').disabled = true;
+    $('#mnStatus').textContent = t('mn.working');
+    $('#minutesBox').classList.add('busy');
+    socket.timeout(120000).emit('minutes', { force }, (err, res) => {
+      mnBusy = false; $('#btnMinutes').disabled = false; $('#minutesBox').classList.remove('busy');
+      if (err || !res) { $('#mnStatus').textContent = t('mn.fail'); return; }
+      if (res.error) {
+        $('#mnStatus').textContent = '';
+        if (!S.minutes) renderMinutes(null, res.error);
+        else $('#mnStatus').textContent = t(res.error === 'empty' ? 'mn.empty' : 'mn.fail');
+        return;
+      }
+      S.minutes = res; renderMinutes(res);
+    });
+  }
+  function renderMinutes(res, error) {
+    const box = $('#minutesBody');
+    if (!res) {
+      $('#mnStatus').textContent = '';
+      box.replaceChildren(h('div', { class: 'mn-empty' }, t(error === 'empty' ? 'mn.emptyLong' : error === 'noai' ? 'mn.noai' : error ? 'mn.fail' : 'mn.intro')));
+      return;
+    }
+    const mn = res.minutes, d = mn.data || {};
+    $('#mnStatus').textContent = mn.aiError ? t('mn.aiFail') : mn.ai === false ? t('mn.plain') : t('mn.updated', { time: fmtTime(mn.at) });
+    const sec = (title, ...kids) => h('div', { class: 'mn-sec' }, h('h5', {}, title), ...kids);
+    const ul = (arr) => (arr?.length ? h('ul', {}, ...arr.map((x) => h('li', {}, x))) : h('p', { class: 'mn-none' }, t('mn.none')));
+    const people = Object.values(res.meta.participants || {});
+    const pr = { high: t('mn.pHigh'), medium: t('mn.pMed'), low: t('mn.pLow') };
+    box.replaceChildren(
+      d.title ? h('div', { class: 'mn-title' }, d.title) : '',
+      h('div', { class: 'mn-meta' }, `${new Date(res.meta.startedAt).toLocaleString(BCP47[S.lang], { dateStyle: 'medium', timeStyle: 'short' })} · ${t('mn.people', { n: people.length })}`),
+      mn.ai === false ? h('p', { class: 'mn-none' }, t(mn.aiError ? 'mn.aiFailLong' : 'mn.noai')) : '',
+      d.summary ? sec(t('mn.summary'), h('p', {}, d.summary)) : '',
+      d.discussion?.length ? sec(t('mn.discussion'), ...d.discussion.map((x) => h('div', { class: 'mn-topic' }, mn.ai === false ? '' : h('b', {}, x.topic), ul(x.points)))) : '',
+      mn.ai === false ? '' : sec(t('mn.decisions'), ul(d.decisions)),
+      mn.ai === false ? '' : sec(t('mn.tasks'), d.tasks?.length
+        ? h('div', { class: 'mn-tasks' }, ...d.tasks.map((x, i) => h('div', { class: `mn-task${x.owner && x.owner === S.me?.name ? ' mine' : ''}` },
+            h('span', { class: 'n' }, i + 1),
+            h('div', {}, h('div', { class: 'tk' }, x.task),
+              h('div', { class: 'tm' }, h('span', { class: 'own' }, x.owner ? `@${x.owner}` : t('mn.unassigned')), x.deadline ? h('span', {}, `⏱ ${x.deadline}`) : '', h('span', { class: `pr ${x.priority}` }, pr[x.priority] || x.priority))))))
+        : h('p', { class: 'mn-none' }, t('mn.none'))),
+      d.open_issues?.length ? sec(t('mn.open'), ul(d.open_issues)) : '',
+      d.next_steps ? sec(t('mn.next'), h('p', {}, d.next_steps)) : '');
+  }
+  $('#btnMinutes').onclick = () => loadMinutes(true);
+  $('#btnDocx').onclick = async () => {
+    const b = $('#btnDocx'); b.disabled = true;
+    try {
+      const r = await fetch(`/api/minutes/docx?t=${encodeURIComponent(S.session)}&lang=${S.lang}`);
+      if (!r.ok) throw new Error((await r.json().catch(() => ({}))).error || 'fail');
+      const name = decodeURIComponent((r.headers.get('content-disposition') || '').match(/filename="([^"]+)"/)?.[1] || `bien-ban-${S.roomId}.docx`);
+      const a = h('a', { href: URL.createObjectURL(await r.blob()), download: name });
+      document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+    } catch (e) { toast(t(e.message === 'empty' ? 'mn.empty' : 'mn.fail')); }
+    b.disabled = false;
+  };
+  renderMinutes(null);
 
   $('#btnExport').onclick = () => {
     const lines = [`${S.room?.title || S.roomId} — PolyMeet`, `${new Date().toLocaleString(BCP47[S.lang])} · ${NATIVE[S.lang]}`, ''];

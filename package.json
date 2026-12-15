@@ -12,8 +12,11 @@
     "node": ">=20"
   },
   "dependencies": {
+    "@anthropic-ai/sdk": "^1.21.0",
+    "docx": "^9.16.2",
     "express": "^5.3.0",
     "multer": "^2.5.0",
+    "nodemailer": "^10.6.7",
     "socket.io": "^4.8.4"
   }
 }

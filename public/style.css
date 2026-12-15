@@ -814,3 +814,47 @@ body.annot-open { overscroll-behavior: none; }
 @media (prefers-reduced-motion: reduce) { .an-cur, .conv, .recent-item, .an-note { transition: none; } }
 
 .composer textarea::placeholder { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+/* ================= Biên bản AI ================= */
+.minutes { border-radius: 18px; padding: 12px 12px 6px; margin: 2px 2px 14px; background: rgba(255,255,255,.7); border: 1px solid rgba(255,255,255,.9); position: relative; }
+.minutes.busy::after { content: ''; position: absolute; left: 14px; right: 14px; top: 0; height: 2px; border-radius: 2px; background: linear-gradient(90deg, transparent, #ff9f0a, #ff375f, transparent); background-size: 200% 100%; animation: mnbar 1.2s linear infinite; }
+@keyframes mnbar { from { background-position: 200% 0; } to { background-position: -200% 0; } }
+.mn-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 8px; margin-bottom: 8px; }
+.mn-head b { font-size: 14.5px; display: block; }
+.mn-head small { color: var(--faint); font-size: 11.5px; }
+.mn-acts { display: flex; gap: 6px; flex-shrink: 0; }
+.mn-body { font-size: 13.5px; line-height: 1.5; }
+.mn-empty, .mn-none { color: var(--mute); font-size: 12.5px; margin: 4px 0 8px; }
+.mn-title { font-weight: 700; font-size: 15px; }
+.mn-meta { color: var(--faint); font-size: 12px; margin-bottom: 6px; }
+.mn-sec { margin: 10px 0 4px; }
+.mn-sec h5 { margin: 0 0 4px; font-size: 11.5px; text-transform: uppercase; letter-spacing: .04em; color: #c2620a; }
+.mn-sec p { margin: 0; }
+.mn-sec ul { margin: 0; padding-left: 18px; }
+.mn-sec li { margin: 2px 0; }
+.mn-topic { margin-bottom: 6px; }
+.mn-topic > b { font-size: 13px; }
+.mn-tasks { display: flex; flex-direction: column; gap: 6px; }
+.mn-task { display: flex; gap: 8px; padding: 8px 10px; border-radius: 12px; background: rgba(255,255,255,.85); border: 1px solid rgba(0,0,0,.05); }
+.mn-task.mine { border-color: rgba(255,149,0,.55); background: rgba(255,244,229,.9); }
+.mn-task .n { flex: 0 0 20px; height: 20px; border-radius: 50%; background: rgba(0,0,0,.06); font-size: 11px; font-weight: 700; display: grid; place-items: center; }
+.mn-task .tk { font-weight: 600; }
+.mn-task .tm { display: flex; flex-wrap: wrap; gap: 4px 10px; font-size: 11.5px; color: var(--mute); margin-top: 2px; }
+.mn-task .own { color: #4338ca; font-weight: 600; }
+.mn-task .pr { padding: 0 7px; border-radius: 99px; background: rgba(0,0,0,.05); }
+.mn-task .pr.high { background: rgba(255,59,48,.12); color: #c0392b; }
+.mn-task .pr.medium { background: rgba(255,149,0,.14); color: #b45309; }
+.mn-task .pr.low { background: rgba(52,199,89,.14); color: #1f8a3c; }
+.notes-tools .nt-title { font-size: 13px; color: var(--text); margin-right: auto; }
+.notes-tools { gap: 8px; }
+.btn.icon-only { padding-left: 10px; padding-right: 10px; }
+.pane[data-pane=notes] .pane-scroll { display: flex; flex-direction: column; }
+.pane[data-pane=notes] .transcript { flex: none; overflow: visible; }
+/* hộp thoại rời phòng / email */
+.mail-ask { display: flex; gap: 10px; align-items: center; padding: 12px 14px; border-radius: 16px; background: rgba(255,149,0,.1); font-size: 14px; font-weight: 600; }
+.mail-ask .ic { color: #e07a00; font-size: 20px; display: grid; }
+.col-btns { display: flex; flex-direction: column; gap: 8px; }
+.btn.ghost { background: transparent; border-color: transparent; box-shadow: none; }
+.mail-form { display: flex; flex-direction: column; gap: 10px; }
+.mail-form .lbl { font-size: 13px; font-weight: 600; }
+.hint.err { color: #c0392b; font-size: 13px; }

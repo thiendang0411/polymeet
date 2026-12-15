@@ -19,15 +19,17 @@ const multer = require('multer');
 const { Server } = require('socket.io');
 const { translate, translateDict, providers, reloadKeys, LANG_NAMES } = require('./translator');
 const tts = require('./tts');
+const minutes = require('./minutes');
 
 const PORT = process.env.PORT || 3000;
 const UPLOAD_DIR = process.env.DATA_DIR ? path.join(DATA_DIR, 'uploads') : path.join(__dirname, 'uploads');
 const ROOMS_DIR = path.join(DATA_DIR, 'rooms');
 const I18N_DIR = path.join(DATA_DIR, 'i18n');
+const HISTORY_DIR = path.join(DATA_DIR, 'history');
 // bản dịch giao diện bằng Claude được lưu riêng, để khi thêm khóa Claude thì giao diện được dịch lại chuẩn hơn
 const I18N_TAG = () => (providers.available.includes('claude') ? 'ai' : 'mt');
 const MAX_FILE_MB = Number(process.env.MAX_FILE_MB || 50);
-for (const d of [UPLOAD_DIR, ROOMS_DIR, I18N_DIR]) fs.mkdirSync(d, { recursive: true });
+for (const d of [UPLOAD_DIR, ROOMS_DIR, I18N_DIR, HISTORY_DIR]) fs.mkdirSync(d, { recursive: true });
 
 const app = express();
 app.use(express.json({ limit: '64kb' }));
@@ -96,7 +98,7 @@ const storage = multer.diskStorage({
   },
 });
 const upload = multer({ storage, limits: { fileSize: MAX_FILE_MB * 1024 * 1024 } });
-const tokens = new Map(); // phiên đăng nhập phòng -> socketId (bảo vệ upload & TTS)
+const tokens = new Map(); // phiên đăng nhập phòng -> { sid, roomId, uid } (bảo vệ upload, TTS, tải biên bản)
 const authed = (req) => tokens.has(String(req.query.t || req.headers['x-session'] || ''));
 
 app.post('/api/upload', (req, res) => {
@@ -118,7 +120,7 @@ app.use('/uploads', express.static(UPLOAD_DIR, {
 }));
 
 app.get('/healthz', (_req, res) => res.type('text/plain').send('ok'));
-app.get('/api/config', (_req, res) => res.json({ languages: LANG_NAMES, maxFileMb: MAX_FILE_MB, translate: providers, tts: tts.provider }));
+app.get('/api/config', (_req, res) => res.json({ languages: LANG_NAMES, maxFileMb: MAX_FILE_MB, translate: providers, tts: tts.provider, minutes: minutes.available(), mail: !!minutes.mailProvider() }));
 app.post('/api/rooms', (_req, res) => res.json(createRoom()));
 app.get('/api/rooms/:id', (req, res) => {
   const r = getRoom(req.params.id);
@@ -177,7 +179,7 @@ async function prewarmI18n() {
 
 // ================= Trang quản trị khóa API (/admin) =================
 // Chỉ mở được từ chính máy chạy server: kết nối loopback, không qua tunnel/proxy, đúng Host và Origin.
-const KEY_NAMES = ['GOOGLE_TRANSLATE_API_KEY', 'ANTHROPIC_API_KEY', 'ELEVENLABS_API_KEY', 'OPENAI_API_KEY', 'DEEPL_API_KEY'];
+const KEY_NAMES = ['GOOGLE_TRANSLATE_API_KEY', 'ANTHROPIC_API_KEY', 'ELEVENLABS_API_KEY', 'OPENAI_API_KEY', 'DEEPL_API_KEY', 'BREVO_API_KEY', 'RESEND_API_KEY', 'MAIL_FROM', 'ADMIN_EMAIL'];
 const LOCAL_HOSTS = new Set([`localhost:${PORT}`, `127.0.0.1:${PORT}`, `[::1]:${PORT}`]);
 function localOnly(req, res, next) {
   const ip = req.socket.remoteAddress || '';
@@ -261,11 +263,221 @@ app.post('/api/admin/test', localOnly, async (_req, res) => {
   res.json(out);
 });
 
+// ---------- Biên bản: tải Word, đăng ký nhận qua email ----------
+const LANG_OK = (l) => (LANG_NAMES[l] ? l : 'vi');
+app.get('/api/minutes/docx', async (req, res) => {
+  const s = tokens.get(String(req.query.t || ''));
+  const r = s && rooms.get(s.roomId);
+  if (!r) return res.status(401).json({ error: 'unauthorized' });
+  if (!r.meeting) return res.status(404).json({ error: 'nomeeting' });
+  try {
+    const lang = LANG_OK(req.query.lang);
+    const { minutes: mn, meta } = await liveMinutes(r, lang, false);
+    const buf = await minutes.buildDocx({ minutes: mn, meta, lang });
+    res.set('Content-Type', 'application/vnd.openxmlformats-officedocument.wordprocessingml.document');
+    res.set('Content-Disposition', `attachment; filename="${docName({ ...meta, id: r.meeting.id }, lang)}"`);
+    res.send(buf);
+  } catch (e) { res.status(e.code === 'empty' ? 409 : 500).json({ error: e.code || 'fail' }); }
+});
+const mailBudget = new Map(); // ip -> { n, t }
+app.post('/api/minutes/email', async (req, res) => {
+  const { room: id, meeting, uid, mkey, email, lang } = req.body || {};
+  const ip = req.headers['cf-connecting-ip'] || req.headers['x-forwarded-for']?.split(',')[0] || req.socket.remoteAddress;
+  const b = mailBudget.get(ip) || { n: 0, t: Date.now() };
+  if (Date.now() - b.t > 3600e3) { b.n = 0; b.t = Date.now(); }
+  if (++b.n > 10) return res.status(429).json({ error: 'rate' });
+  mailBudget.set(ip, b);
+  const to = String(email || '').trim().toLowerCase();
+  if (!minutes.EMAIL_RE.test(to)) return res.status(400).json({ error: 'email' });
+  if (!meeting || typeof mkey !== 'string' || mkey !== mkeyFor(String(meeting), String(uid))) return res.status(403).json({ error: 'forbidden' });
+  if (!minutes.mailProvider()) return res.status(503).json({ error: 'nomail' });
+  const l = LANG_OK(lang);
+  const r = rooms.get(String(id));
+  if (r?.meeting?.id === meeting) { // phiên còn diễn ra -> gửi khi kết thúc
+    const list = r.meeting.subscribers;
+    if (!list.some((x) => x.email === to) && list.length < 200) list.push({ email: to, lang: l, uid: String(uid) });
+    saveRoom(r);
+    return res.json({ ok: true, when: 'end' });
+  }
+  const a = readArchive(meeting);
+  if (!a) return res.status(404).json({ error: 'nomeeting' });
+  try {
+    await mailMinutes(a, to, l);
+    (a.subscribers ||= []).push({ email: to, lang: l, uid: String(uid), sent: Date.now(), late: true }); writeArchive(a);
+    res.json({ ok: true, when: 'now' });
+  }
+  catch (e) { console.log(`Gửi biên bản lỗi: ${String(e.message).slice(0, 200)}`); res.status(502).json({ error: e.code || 'send' }); }
+});
+
+// ---------- Lịch sử cuộc họp (quản trị) ----------
+app.get('/admin/history', localOnly, (_req, res) => res.sendFile(path.join(__dirname, 'admin', 'history.html')));
+app.get('/api/admin/history', localOnly, (req, res) => {
+  const q = String(req.query.q || '').trim().toLowerCase();
+  const from = req.query.from ? Date.parse(req.query.from) : 0;
+  const to = req.query.to ? Date.parse(req.query.to) + 864e5 : Infinity;
+  const out = [];
+  for (const f of fs.readdirSync(HISTORY_DIR)) {
+    if (!f.endsWith('.json')) continue;
+    const a = readArchive(f.slice(0, -5)); if (!a) continue;
+    if (a.startedAt < from || a.startedAt > to) continue;
+    const names = Object.values(a.participants || {}).map((p) => p.name);
+    let hits = [];
+    if (q) {
+      const head = `${a.title} ${a.roomId} ${names.join(' ')}`.toLowerCase().includes(q);
+      for (const m of a.messages) {
+        const txt = [m.text, m.file?.name, ...Object.values(m.translations || {})].filter(Boolean).join(' ');
+        if (txt.toLowerCase().includes(q)) hits.push({ ts: m.ts, name: m.name, text: clip(m.text || m.file?.name, 200), dm: !!m.dm });
+      }
+      for (const s of a.speech || []) if (s.text.toLowerCase().includes(q)) hits.push({ ts: s.ts, name: s.name, text: clip(s.text, 200), voice: true });
+      if (!head && !hits.length) continue;
+    }
+    out.push({
+      id: a.id, roomId: a.roomId, title: a.title, startedAt: a.startedAt, endedAt: a.endedAt, tz: a.tz, participants: names,
+      messages: a.messages.filter((m) => m.type !== 'system').length, speech: (a.speech || []).length,
+      summary: Object.values(a.minutes || {}).find((x) => x.ai)?.data?.summary || '', hits: hits.slice(0, 8), hitCount: hits.length,
+    });
+  }
+  out.sort((x, y) => y.startedAt - x.startedAt);
+  res.json(out.slice(0, 500));
+});
+app.get('/api/admin/history/:id', localOnly, (req, res) => {
+  const a = readArchive(req.params.id);
+  if (!a) return res.status(404).json({ error: 'notfound' });
+  res.json(a);
+});
+app.get('/api/admin/history/:id/docx', localOnly, async (req, res) => {
+  const a = readArchive(req.params.id);
+  if (!a) return res.status(404).end();
+  try {
+    const lang = LANG_OK(req.query.lang);
+    const mn = await minutesFor(a.id, a, a.messages, a.title, lang, false);
+    writeArchive(a);
+    const buf = await minutes.buildDocx({ minutes: mn, meta: meetingMeta(a, a, a.endedAt), lang });
+    res.set('Content-Type', 'application/vnd.openxmlformats-officedocument.wordprocessingml.document');
+    res.set('Content-Disposition', `attachment; filename="${docName(a, lang)}"`);
+    res.send(buf);
+  } catch (e) { res.status(500).json({ error: e.code || String(e.message).slice(0, 200) }); }
+});
+app.get('/api/admin/history/:id/txt', localOnly, (req, res) => {
+  const a = readArchive(req.params.id);
+  if (!a) return res.status(404).end();
+  res.set('Content-Disposition', `attachment; filename="chat-${a.id}.txt"`);
+  res.type('text/plain; charset=utf-8').send(minutes.transcriptText(a));
+});
+
 app.use(express.static(path.join(__dirname, 'public')));
 app.get('/r/:id', (req, res) => {
   if (!ROOM_RE.test(req.params.id)) return res.redirect('/');
   res.sendFile(path.join(__dirname, 'public', 'index.html'));
 });
+
+// =================== Phiên họp: biên bản AI, email, lưu lịch sử ===================
+// Một phiên họp bắt đầu khi người đầu tiên vào phòng trống và kết thúc khi mọi người đã rời
+// (chờ MEETING_GRACE để tải lại trang không làm cắt phiên) hoặc khi chủ phòng bấm "Kết thúc cuộc họp".
+const MEETING_GRACE = Number(process.env.MEETING_END_GRACE_SEC || 120) * 1000;
+const endTimers = new Map();
+const mkeyFor = (meetingId, uid) => hmac(`mk:${meetingId}:${uid}`).slice(0, 24);
+function meetingJoin(r, u, tz) {
+  clearTimeout(endTimers.get(r.id)); endTimers.delete(r.id);
+  if (!r.meeting) r.meeting = { id: `${new Date().toISOString().slice(0, 10)}-${rid(4)}`, startedAt: Date.now(), tz: minutes.validTz(String(tz || '')), participants: {}, speech: [], subscribers: [], minutes: {} };
+  const m = r.meeting;
+  const p = m.participants[u.uid];
+  m.participants[u.uid] = { name: u.name, lang: u.lang, role: u.role === 'host' ? 'host' : (p?.role === 'cohost' ? 'cohost' : u.role), firstTs: p?.firstTs || Date.now() };
+  if (u.role === 'host' && tz) m.tz = minutes.validTz(String(tz));
+  saveRoom(r);
+  return m;
+}
+function scheduleEnd(r, ms) {
+  if (!r.meeting) return;
+  clearTimeout(endTimers.get(r.id));
+  endTimers.set(r.id, setTimeout(() => { endTimers.delete(r.id); if (!rt(r.id).users.size) endMeeting(r); }, ms));
+}
+const meetingMeta = (r, m, endedAt = null) => ({ roomId: r.id, title: r.title, startedAt: m.startedAt, endedAt, participants: m.participants, tz: m.tz });
+/** Biên bản dự phòng khi chưa có khóa Claude: liệt kê nội dung trao đổi theo thời gian */
+function plainMinutes(m, messages, lang) {
+  const lines = minutes.timeline(m, messages);
+  const f = (ts) => new Date(ts).toLocaleTimeString('en-GB', { timeZone: m.tz, hour: '2-digit', minute: '2-digit' });
+  return { ai: false, n: lines.length, at: Date.now(), lang, data: { title: '', summary: '', discussion: lines.length ? [{ topic: '—', points: lines.map((l) => `[${f(l.ts)}] ${l.name}: ${l.text}`) }] : [], decisions: [], tasks: [], open_issues: [], next_steps: '' } };
+}
+const genJobs = new Map();
+/** Biên bản theo ngôn ngữ, dùng lại bản đã tạo nếu nội dung chưa đổi */
+async function minutesFor(key, m, messages, title, lang, force) {
+  m.minutes ||= {};
+  const n = minutes.timeline(m, messages).length;
+  const cached = m.minutes[lang];
+  if (cached && cached.n === n && cached.ai !== false) return cached;
+  if (!minutes.available()) return plainMinutes(m, messages, lang);
+  if (!n) throw Object.assign(new Error('empty'), { code: 'empty' });
+  if (cached && !force && Date.now() - cached.at < 15e3) return { ...cached, stale: true };
+  const jk = `${key}:${lang}`;
+  if (!genJobs.has(jk)) {
+    genJobs.set(jk, minutes.generate({ session: m, messages, title, lang })
+      .then((res) => { m.minutes[lang] = { ...res, ai: true }; return m.minutes[lang]; })
+      // AI lỗi (khóa sai, hết hạn mức...) -> vẫn trả bản liệt kê để không mất biên bản
+      .catch((e) => { if (e.code === 'empty') throw e; console.log(`Biên bản AI lỗi: ${String(e.message).slice(0, 160)}`); return { ...plainMinutes(m, messages, lang), aiError: true }; })
+      .finally(() => genJobs.delete(jk)));
+  }
+  return genJobs.get(jk);
+}
+async function liveMinutes(r, lang, force) {
+  const m = r.meeting;
+  if (!m) throw Object.assign(new Error('nomeeting'), { code: 'nomeeting' });
+  const res = await minutesFor(r.id + m.id, m, r.messages, r.title, lang, force);
+  saveRoom(r);
+  return { minutes: res, meta: meetingMeta(r, m) };
+}
+const archivePath = (id) => path.join(HISTORY_DIR, `${String(id).replace(/[^\w-]/g, '')}.json`);
+const readArchive = (id) => { try { return JSON.parse(fs.readFileSync(archivePath(id), 'utf8')); } catch { return null; } };
+const writeArchive = (a) => fs.writeFileSync(archivePath(a.id), JSON.stringify(a));
+const docName = (a, lang) => `${lang === 'vi' ? 'Bien-ban' : 'Minutes'}-${(a.title || a.roomId).normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/đ/g, 'd').replace(/Đ/g, 'D').replace(/[^\w-]+/g, '-').slice(0, 40)}-${a.id.slice(0, 10)}.docx`;
+async function mailMinutes(a, to, lang) {
+  const mn = await minutesFor(a.id, a, a.messages, a.title, lang, true);
+  writeArchive(a);
+  const meta = meetingMeta(a, a, a.endedAt);
+  const L = await minutes.labelsFor(lang);
+  const docx = await minutes.buildDocx({ minutes: mn, meta, lang });
+  await minutes.sendMail({ to, subject: minutes.fill(L.mailSubject, { title: a.title || a.roomId }), html: await minutes.toHtml({ minutes: mn, meta, lang }), attachments: [{ filename: docName(a, lang), content: docx }] });
+}
+/** Kết thúc phiên: lưu toàn bộ chat vào lịch sử admin, lập biên bản, gửi email cho người đã đăng ký */
+function endMeeting(r) {
+  clearTimeout(endTimers.get(r.id)); endTimers.delete(r.id);
+  const m = r.meeting;
+  if (!m) return;
+  r.meeting = null; saveRoom(r);
+  const messages = r.messages.filter((x) => x.ts >= m.startedAt);
+  const a = { ...m, roomId: r.id, title: r.title, endedAt: Date.now(), messages, minutes: m.minutes || {} };
+  if (!messages.some((x) => x.type !== 'system') && !m.speech.length) {
+    for (const s of m.subscribers) console.log(`Phiên ${m.id} không có nội dung -> không gửi biên bản cho ${s.email.replace(/^(.).*@/, '$1***@')}`);
+    return;
+  }
+  writeArchive(a);
+  console.log(`Đã lưu lịch sử phiên họp ${a.id} (${messages.length} tin, ${m.speech.length} câu nói)`);
+  (async () => {
+    for (const s of a.subscribers) {
+      try { await mailMinutes(a, s.email, s.lang); s.sent = Date.now(); }
+      catch (e) { s.error = String(e.message).slice(0, 200); console.log(`Gửi biên bản lỗi: ${s.error}`); }
+    }
+    const admin = process.env.ADMIN_EMAIL;
+    if (admin && minutes.EMAIL_RE.test(admin) && minutes.mailProvider()) {
+      try {
+        const lang = process.env.ADMIN_LANG || 'vi';
+        const mn = await minutesFor(a.id, a, a.messages, a.title, lang, false);
+        const meta = meetingMeta(a, a, a.endedAt);
+        await minutes.sendMail({
+          to: admin, subject: `[PolyMeet lưu trữ] ${a.title || a.roomId} · ${new Date(a.startedAt).toLocaleString('vi-VN', { timeZone: a.tz })}`,
+          html: await minutes.toHtml({ minutes: mn, meta, lang }),
+          attachments: [
+            { filename: docName(a, lang), content: await minutes.buildDocx({ minutes: mn, meta, lang }) },
+            { filename: `chat-${a.id}.txt`, content: Buffer.from(minutes.transcriptText(a), 'utf8') },
+            { filename: `chat-${a.id}.json`, content: Buffer.from(JSON.stringify(a), 'utf8') },
+          ],
+        });
+        a.adminMailed = Date.now();
+      } catch (e) { console.log(`Gửi lưu trữ cho admin lỗi: ${String(e.message).slice(0, 200)}`); }
+    }
+    writeArchive(a);
+  })();
+}
 
 // =================== Realtime ===================
 const isMod = (u) => u && (u.role === 'host' || u.role === 'cohost');
@@ -313,7 +525,7 @@ io.on('connection', (socket) => {
     devices.set(did, d);
   });
 
-  socket.on('join', ({ room: id, name, lang, hostKey, guestToken, voice } = {}, ack) => {
+  socket.on('join', ({ room: id, name, lang, hostKey, guestToken, voice, tz } = {}, ack) => {
     if (typeof ack !== 'function') return;
     if (me) return ack({ error: 'already' });
     const r = getRoom(id);
@@ -354,11 +566,11 @@ io.on('connection', (socket) => {
 
     roomId = id; room = r;
     room.annotations ||= {};
-    const session = rid(16);
-    tokens.set(session, socket.id);
-    socket.data.session = session;
     // uid ổn định qua các lần kết nối lại (để nhận ra tin nhắn cũ của chính mình, giữ nguyên màu)
     const uid = role === 'host' ? 'host' : sha(token).slice(0, 12);
+    const session = rid(16);
+    tokens.set(session, { sid: socket.id, roomId: id, uid });
+    socket.data.session = session;
     me = {
       id: socket.id, uid, did, name, lang, role, token, voice: voice === 'm' ? 'm' : 'f',
       color: COLORS[parseInt(sha(uid).slice(0, 6), 16) % COLORS.length],
@@ -366,6 +578,7 @@ io.on('connection', (socket) => {
     };
     R.users.set(socket.id, me);
     socket.join(roomId);
+    const ms = meetingJoin(r, me, tz);
     socket.to(roomId).emit('user-joined', strip(me));
     pushSystem('join', me.name);
     const msgs = r.messages.filter((m) => canSee(m, me)).slice(-300);
@@ -376,6 +589,7 @@ io.on('connection', (socket) => {
       users: [...R.users.values()].map(strip),
       messages: msgs, annotations: ann,
       room: publicRoom(r),
+      meeting: { id: ms.id, startedAt: ms.startedAt, mkey: mkeyFor(ms.id, uid), minutes: !!minutes.available(), mail: !!minutes.mailProvider() },
       lobby: isMod(me) ? [...R.waiting.values()].map(({ id: wid, name: n, lang: l, ts, rejoin: rj }) => ({ id: wid, name: n, lang: l, ts, rejoin: rj })) : [],
     });
   });
@@ -388,7 +602,9 @@ io.on('connection', (socket) => {
     waitingIn = null;
   }
   // Bấm "Rời phòng": lần sau vào lại phải được chủ phòng / điều phối viên duyệt
+  let leftOnPurpose = false;
   socket.on('leave-room', () => {
+    leftOnPurpose = true;
     if (me?.token && room.admitted[me.token]) { room.admitted[me.token].left = true; saveRoom(room); }
   });
 
@@ -488,6 +704,12 @@ io.on('connection', (socket) => {
         if (tu.token && room.admitted[tu.token]) { room.admitted[tu.token].role = tu.role; saveRoom(room); }
         io.to(roomId).emit('user-updated', strip(tu));
         if (value) io.to(tu.id).emit('lobby', [...R.waiting.values()].map(({ id: wid, name, lang, ts, rejoin }) => ({ id: wid, name, lang, ts, rejoin })));
+        break;
+      case 'endMeeting': // kết thúc phiên họp cho mọi người -> mọi người được hỏi có muốn nhận biên bản qua email
+        if (me.role !== 'host') return;
+        io.to(roomId).emit('meeting-ended', { by: me.name });
+        endMeeting(room);
+        setTimeout(() => { for (const u of [...R.users.values()]) io.sockets.sockets.get(u.id)?.disconnect(true); }, 1500);
         break;
       case 'endCall':
         for (const u of R.users.values()) if (u.inCall) force(u.id, { leaveCall: true });
@@ -627,6 +849,13 @@ io.on('connection', (socket) => {
     saveRoom(room);
     io.to(roomId).emit('pins', { pins: room.pins, by: me.name, pinned: i < 0 });
   });
+  // ---------- Biên bản AI của phiên họp đang diễn ra ----------
+  socket.on('minutes', async ({ force } = {}, ack) => {
+    if (!me || typeof ack !== 'function') return;
+    try { ack(await liveMinutes(room, me.lang, !!force)); }
+    catch (e) { ack({ error: e.code || 'fail', detail: e.code ? undefined : String(e.message).slice(0, 200) }); }
+  });
+
   socket.on('translate', async ({ text, from, to } = {}, ack) => {
     if (!me) return;
     try { ack?.({ text: await translate(clip(text, 4000), validLang(from), validLang(to), { mode: 'quality', context: room.settings.context }) }); }
@@ -707,6 +936,7 @@ io.on('connection', (socket) => {
     if (!text) return;
     const payload = { from: me.id, name: me.name, color: me.color, srcLang: me.lang, voice: me.voice, seg: clip(seg, 40), final: !!final, v: Number(v) || 0 };
     io.to(roomId).emit('caption', { ...payload, text });
+    if (final && room.meeting) { room.meeting.speech.push({ ts: Date.now(), name: me.name, uid: me.uid, lang: me.lang, text }); if (room.meeting.speech.length > 5000) room.meeting.speech.shift(); saveRoom(room); }
     const ctx = room.settings.context;
     for (const to of targetLangs(roomId, me.lang)) {
       if (!final) { interim(to, payload, text, ctx); continue; }
@@ -758,6 +988,7 @@ io.on('connection', (socket) => {
     }
     socket.to(roomId).emit('user-left', { id: socket.id });
     pushSystem('leave', me.name);
+    if (!R.users.size) scheduleEnd(room, leftOnPurpose ? 20e3 : MEETING_GRACE);
   });
 
   function pushSystem(kind, who) {
