@@ -176,26 +176,34 @@ async function translate(text, from, to, { mode = 'quality', context = '', onPar
 
 // Dịch cả bộ chuỗi giao diện (JSON) — Claude dịch một lần, các nhà cung cấp khác dịch từng chuỗi
 async function translateDict(dict, to) {
-  const entries = Object.entries(dict);
+  const all = Object.entries(dict);
   const placeholders = (s) => (s.match(/\{\w+\}/g) || []).sort().join();
   const out = {};
+  let entries = Object.entries(dict);
   if (KEYS.claude) {
-    try {
-      const res = await fetch('https://api.anthropic.com/v1/messages', {
-        method: 'POST',
-        headers: { 'content-type': 'application/json', 'x-api-key': KEYS.claude, 'anthropic-version': '2023-06-01' },
-        body: JSON.stringify({
-          model: CLAUDE_MODEL, max_tokens: 16000,
-          system: `Translate the JSON values (English UI strings of a video meeting & team chat app) into ${LANG_NAMES[to] || to}. Keep keys unchanged, keep {placeholders} exactly, keep it short like a real app UI. Output ONLY the JSON object.`,
-          messages: [{ role: 'user', content: JSON.stringify(dict) }],
-        }),
-      });
-      const data = await res.json();
-      const txt = data.content.map((b) => b.text || '').join('');
-      const parsed = JSON.parse(txt.slice(txt.indexOf('{'), txt.lastIndexOf('}') + 1));
-      for (const [k, v] of entries) out[k] = typeof parsed[k] === 'string' && placeholders(parsed[k]) === placeholders(v) ? parsed[k] : v;
-      return out;
-    } catch (e) { console.warn('[i18n] Claude batch failed:', e.message); }
+    // chia nhỏ (~70 chuỗi mỗi lần) để câu trả lời không bị cắt ngang với ngôn ngữ dài như Khmer/Thái
+    const groups = [];
+    for (let i = 0; i < all.length; i += 70) groups.push(all.slice(i, i + 70));
+    const failed = [];
+    await Promise.all(groups.map(async (g) => {
+      try {
+        const res = await fetch("https://api.anthropic.com/v1/messages", {
+          method: "POST",
+          headers: { "content-type": "application/json", "x-api-key": KEYS.claude, "anthropic-version": "2023-06-01" },
+          body: JSON.stringify({
+            model: CLAUDE_MODEL, max_tokens: 8000,
+            system: `Translate the JSON values (English UI strings of a video meeting & team chat app) into ${LANG_NAMES[to] || to}. Keep keys unchanged, keep {placeholders} exactly, keep it short like a real app UI. Output ONLY the JSON object.`,
+            messages: [{ role: "user", content: JSON.stringify(Object.fromEntries(g)) }],
+          }),
+        });
+        const data = await res.json();
+        const txt = data.content.map((x) => x.text || "").join("");
+        const parsed = JSON.parse(txt.slice(txt.indexOf("{"), txt.lastIndexOf("}") + 1));
+        for (const [k, v] of g) { if (typeof parsed[k] === "string" && placeholders(parsed[k]) === placeholders(v)) out[k] = parsed[k]; else failed.push([k, v]); }
+      } catch (e) { console.warn("[i18n] Claude batch failed:", e.message); failed.push(...g); }
+    }));
+    if (!failed.length) return out;
+    entries = failed;
   }
   // Không có Claude: gộp ~40 chuỗi mỗi lần gọi (mỗi chuỗi một dòng), chạy song song
   const todo = [];
