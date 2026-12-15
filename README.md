@@ -51,3 +51,12 @@ Tuỳ chọn khác:
 - Lệnh của chủ phòng với mic/camera được thực thi ở máy người nhận và server (media đi trực tiếp giữa các máy, WebRTC mesh), phù hợp ~2–6 người; đông hơn nên dùng SFU (LiveKit, mediasoup).
 - Mạng công ty/4G khắt khe có thể cần **TURN server**: thêm vào `ICE` trong `public/app.js`.
 - Phòng, tin nhắn, ghim lưu trong `data/rooms`; file trong `uploads/`; bản dịch giao diện trong `data/i18n`.
+
+## Đưa lên mạng miễn phí (Render Free)
+
+1. Đưa repo này lên GitHub.
+2. Vào https://dashboard.render.com → **New → Blueprint** → chọn repo → **Apply**. Render đọc `render.yaml` và tự cấu hình.
+3. Điền khóa API ở tab **Environment** của dịch vụ `polymeet` (có thể để trống, app vẫn chạy bằng dịch miễn phí).
+4. Link app có dạng `https://polymeet-xxxx.onrender.com`.
+
+Giới hạn gói Free: ngủ sau 15 phút không ai dùng (lần mở đầu tiên chờ khoảng 1 phút); khi khởi động lại thì lịch sử chat, file đã gửi và cài đặt phòng bị xóa. Link mời và quyền chủ phòng **vẫn giữ nguyên** nhờ `ROOM_SECRET`.
