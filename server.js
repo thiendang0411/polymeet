@@ -207,7 +207,7 @@ const keyHint = (v) => (v ? `••••${v.slice(-4)}` : '');
 function keyStatus() {
   return {
     keys: Object.fromEntries(KEY_NAMES.map((k) => [k, { set: !!process.env[k], hint: keyHint(process.env[k] || '') }])),
-    translate: providers, tts: tts.provider,
+    translate: providers, tts: tts.provider, ephemeral: !!process.env.RENDER,
   };
 }
 function writeEnv(updates) {

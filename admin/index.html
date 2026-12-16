@@ -35,6 +35,7 @@
   <form class="admin glass" id="f" autocomplete="off">
     <h1>Khóa API</h1>
     <p class="lead">Dán khóa vào ô tương ứng rồi bấm <b>Lưu khóa</b>. Khóa được lưu vào file <code>.env</code> trên máy này và áp dụng ngay, không cần khởi động lại. Ô để trống = giữ nguyên khóa cũ.</p>
+    <p class="lead" id="eph" hidden style="background:#fff4e0;border:1px solid #f5b44a;border-radius:10px;padding:10px 12px;color:#7a4a00"><b>Đang chạy trên Render:</b> khóa nhập ở trang này sẽ <b>mất</b> khi máy chủ khởi động lại hoặc triển khai bản mới. Hãy đặt khóa trong <b>Render → dịch vụ polymeet → Environment</b> để giữ lâu dài.</p>
     <div id="rows"></div>
     <div class="actions">
       <button class="btn accent" type="submit">Lưu khóa</button>
@@ -72,6 +73,7 @@ for (const [k, name, desc, url, tag] of KEYS) {
 const show = (txt, err) => { st.textContent = txt; st.className = 'status show' + (err ? ' err' : ''); };
 const NAMES = { gfree: 'Google miễn phí', mymemory: 'MyMemory', google: 'Google Cloud', deepl: 'DeepL', claude: 'Claude', elevenlabs: 'ElevenLabs', openai: 'OpenAI' };
 function render(s) {
+  document.getElementById('eph').hidden = !s.ephemeral;
   for (const [k, v] of Object.entries(s.keys)) {
     const el = document.querySelector(`[data-s="${k}"]`);
     el.textContent = v.set ? `Đã có ${v.hint}` : 'Chưa có'; el.classList.toggle('on', v.set);
