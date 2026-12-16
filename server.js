@@ -354,7 +354,9 @@ app.post('/api/admin/account', adminOnly, async (req, res) => {
   const { current = '', user = acc.user, password = '' } = req.body || {};
   const ip = clientIp(req.headers, req.socket.remoteAddress);
   if (tooMany(ip)) return res.status(429).json({ error: 'Sai quá nhiều lần, thử lại sau 10 phút' });
-  if (!isLocalReq(req) && pwHash(current, acc.salt) !== acc.hash) { loginTries.get(ip).push(Date.now()); return res.status(401).json({ error: 'Mật khẩu hiện tại không đúng' }); }
+  // Lần đổi đầu (tài khoản mặc định, mustChange) không cần nhập lại mật khẩu hiện tại — người dùng vừa đăng nhập để có phiên.
+  // Các lần đổi sau (từ xa) phải xác thực mật khẩu hiện tại.
+  if (!isLocalReq(req) && !acc.mustChange && pwHash(current, acc.salt) !== acc.hash) { loginTries.get(ip).push(Date.now()); return res.status(401).json({ error: 'Mật khẩu hiện tại không đúng' }); }
   const u = String(user).trim().toLowerCase();
   if (!/^[a-z0-9._-]{3,32}$/.test(u)) return res.status(400).json({ error: 'Tên đăng nhập 3–32 ký tự: chữ thường, số, . _ -' });
   const pw = String(password);
