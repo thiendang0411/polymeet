@@ -58,6 +58,7 @@ Tuỳ chọn khác:
 ## Gửi email biên bản
 | Biến | Ý nghĩa |
 |---|---|
+| `GMAIL_SCRIPT_URL` | **Dễ nhất**: gửi bằng chính Gmail của bạn qua Google Apps Script, không cần đăng ký dịch vụ email (~100 thư/ngày). Script và 5 bước hướng dẫn có sẵn ở trang `/admin` |
 | `BREVO_API_KEY` | Khuyên dùng: miễn phí 300 thư/ngày, chỉ cần xác minh 1 địa chỉ gửi (Gmail cũng được). Chạy được trên Render Free |
 | `RESEND_API_KEY` | Thay thế; cần xác minh tên miền để gửi cho người khác |
 | `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASS` | Máy chủ SMTP riêng (Render Free chặn cổng SMTP) |

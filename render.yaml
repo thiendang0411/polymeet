@@ -28,7 +28,10 @@ services:
         sync: false
       - key: OPENAI_API_KEY
         sync: false
-      # Gửi biên bản qua email: gói Free chặn cổng SMTP -> dùng Brevo (miễn phí 300 thư/ngày) hoặc Resend
+      # Gửi biên bản qua email bằng Gmail của bạn: link Google Apps Script (xem hướng dẫn ở trang /admin)
+      - key: GMAIL_SCRIPT_URL
+        sync: false
+      # Hoặc dùng Brevo / Resend (gói Free chặn cổng SMTP)
       - key: BREVO_API_KEY
         sync: false
       - key: RESEND_API_KEY

@@ -63,6 +63,7 @@ const ROOM_SECRET = process.env.ROOM_SECRET || (() => {
   try { return fs.readFileSync(SECRET_FILE, 'utf8').trim(); } catch { const k = rid(32); fs.writeFileSync(SECRET_FILE, k, { mode: 0o600 }); return k; }
 })();
 const hmac = (s) => crypto.createHmac('sha256', ROOM_SECRET).update(s).digest('hex');
+if (!process.env.GMAIL_SCRIPT_SECRET) process.env.GMAIL_SCRIPT_SECRET = hmac('gmail-relay').slice(0, 32);
 const SIGNED_RE = /^([0-9a-f]{4})-([0-9a-f]{4})-([0-9a-f]{4})$/;
 const signedId = (id) => { const m = SIGNED_RE.exec(id); return !!m && hmac(`room:${m[1]}${m[2]}`).slice(0, 4) === m[3]; };
 const hostKeyFor = (id) => hmac(`host:${id}`).slice(0, 32);
@@ -179,7 +180,7 @@ async function prewarmI18n() {
 
 // ================= Trang quản trị khóa API (/admin) =================
 // Chỉ mở được từ chính máy chạy server: kết nối loopback, không qua tunnel/proxy, đúng Host và Origin.
-const KEY_NAMES = ['GOOGLE_TRANSLATE_API_KEY', 'ANTHROPIC_API_KEY', 'ELEVENLABS_API_KEY', 'OPENAI_API_KEY', 'DEEPL_API_KEY', 'BREVO_API_KEY', 'RESEND_API_KEY', 'MAIL_FROM', 'ADMIN_EMAIL'];
+const KEY_NAMES = ['GOOGLE_TRANSLATE_API_KEY', 'ANTHROPIC_API_KEY', 'ELEVENLABS_API_KEY', 'OPENAI_API_KEY', 'DEEPL_API_KEY', 'GMAIL_SCRIPT_URL', 'BREVO_API_KEY', 'RESEND_API_KEY', 'MAIL_FROM', 'ADMIN_EMAIL'];
 const LOCAL_HOSTS = new Set([`localhost:${PORT}`, `127.0.0.1:${PORT}`, `[::1]:${PORT}`]);
 function localOnly(req, res, next) {
   const ip = req.socket.remoteAddress || '';
@@ -219,6 +220,13 @@ function writeEnv(updates) {
   fs.writeFileSync(ENV_FILE, lines.join('\n').replace(/\n*$/, '\n'), { mode: 0o600 });
 }
 app.get('/admin', localOnly, (_req, res) => res.sendFile(path.join(__dirname, 'admin', 'index.html')));
+app.get('/api/admin/gmail-script', localOnly, (_req, res) => res.type('text/plain').send(minutes.gmailScript(process.env.GMAIL_SCRIPT_SECRET)));
+app.post('/api/admin/test-mail', localOnly, async (req, res) => {
+  const to = String(req.body?.to || process.env.ADMIN_EMAIL || '').trim();
+  if (!minutes.EMAIL_RE.test(to)) return res.status(400).json({ error: 'Nhập email nhận thư thử' });
+  try { await minutes.sendMail({ to, subject: 'PolyMeet: thử gửi email', html: '<p>Email biên bản của PolyMeet đã hoạt động.</p>' }); res.json({ ok: true, via: minutes.mailProvider() }); }
+  catch (e) { res.status(502).json({ error: e.message }); }
+});
 app.get('/api/admin/keys', localOnly, (_req, res) => res.json(keyStatus()));
 app.post('/api/admin/keys', localOnly, (req, res) => {
   const { set = {}, clear = [] } = req.body || {};

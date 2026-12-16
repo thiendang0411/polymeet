@@ -26,6 +26,13 @@
   .status { margin-top: 16px; font-size: 13px; line-height: 1.6; padding: 12px 14px; border-radius: 14px; background: rgba(255,255,255,.55); display: none; white-space: pre-line; }
   .status.show { display: block; }
   .status.err { color: #c0392b; }
+  .gm { padding: 16px; border-radius: 18px; margin: 4px 0 14px; background: rgba(255,149,0,.08); border: 1px solid rgba(255,149,0,.3); font-size: 13.5px; line-height: 1.55; }
+  .gm h2 { font-size: 16px; margin: 0 0 6px; }
+  .gm ol { margin: 8px 0; padding-left: 20px; }
+  .gm li { margin: 4px 0; }
+  .gm code { background: rgba(0,0,0,.06); padding: 1px 5px; border-radius: 6px; font-size: 12.5px; }
+  .gm .row { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 10px; }
+  .gm input { flex: 1; min-width: 200px; height: 38px; border-radius: 12px; border: 1px solid rgba(0,0,0,.1); padding: 0 12px; font: inherit; }
   .note { margin-top: 18px; color: var(--muted); font-size: 12px; line-height: 1.5; }
 </style>
 </head>
@@ -36,6 +43,19 @@
     <h1>Khóa API</h1>
     <p class="lead">Dán khóa vào ô tương ứng rồi bấm <b>Lưu khóa</b>. Khóa được lưu vào file <code>.env</code> trên máy này và áp dụng ngay, không cần khởi động lại. Ô để trống = giữ nguyên khóa cũ.</p>
     <p class="lead" id="eph" hidden style="background:#fff4e0;border:1px solid #f5b44a;border-radius:10px;padding:10px 12px;color:#7a4a00"><b>Đang chạy trên Render:</b> khóa nhập ở trang này sẽ <b>mất</b> khi máy chủ khởi động lại hoặc triển khai bản mới. Hãy đặt khóa trong <b>Render → dịch vụ polymeet → Environment</b> để giữ lâu dài.</p>
+    <section class="gm">
+      <h2>Gửi biên bản qua email bằng Gmail của bạn (dễ nhất, miễn phí)</h2>
+      <div>Không cần đăng ký dịch vụ nào. Thư được gửi từ chính Gmail của bạn (tối đa ~100 thư/ngày).</div>
+      <ol>
+        <li>Bấm <b>Copy script</b> bên dưới.</li>
+        <li>Mở <a href="https://script.google.com/home/projects/create" target="_blank" rel="noopener noreferrer">script.google.com → Dự án mới</a> (đăng nhập Gmail), xoá hết nội dung có sẵn, dán script vào, bấm 💾 Lưu.</li>
+        <li>Chọn hàm <code>thuGuiMail</code> ở thanh trên → bấm <b>Chạy</b> → cho phép quyền (Nâng cao → Đi tới dự án → Cho phép). Gmail của bạn sẽ nhận 1 thư thử.</li>
+        <li>Bấm <b>Triển khai → Tùy chọn triển khai mới</b> → loại <b>Ứng dụng web</b>. Thực thi với tư cách: <b>Tôi</b>. Người có quyền truy cập: <b>Bất kỳ ai</b> → Triển khai → copy <b>URL ứng dụng web</b> (đuôi <code>/exec</code>).</li>
+        <li>Vào Render → polymeet → <b>Environment</b> → thêm biến <code>GMAIL_SCRIPT_URL</code> = URL vừa copy → lưu (chọn Save, rebuild and deploy). Chạy trên máy: dán vào ô “Gmail script” bên dưới rồi bấm Lưu khóa.</li>
+      </ol>
+      <div class="row"><button class="btn accent" type="button" id="copyScript">Copy script</button></div>
+      <div class="row"><input id="testTo" type="email" placeholder="Email nhận thư thử"><button class="btn" type="button" id="testMail">Gửi thư thử</button></div>
+    </section>
     <div id="rows"></div>
     <div class="actions">
       <button class="btn accent" type="submit">Lưu khóa</button>
@@ -54,6 +74,7 @@ const KEYS = [
   ['DEEPL_API_KEY', 'DeepL', 'Dịch tự nhiên cho các ngôn ngữ châu Âu, Nhật, Hàn, Trung', 'https://www.deepl.com/your-account/keys', 'Dịch'],
   ['ELEVENLABS_API_KEY', 'ElevenLabs', 'Giọng đọc AI tự nhiên nhất, độ trễ thấp', 'https://elevenlabs.io/app/settings/api-keys', 'Giọng'],
   ['OPENAI_API_KEY', 'OpenAI', 'Giọng đọc AI thay thế (gpt-4o-mini-tts)', 'https://platform.openai.com/api-keys', 'Giọng'],
+  ['GMAIL_SCRIPT_URL', 'Gmail script (GMAIL_SCRIPT_URL)', 'Link ứng dụng web Google Apps Script để gửi email bằng Gmail của bạn — làm theo 5 bước ở khung cam phía trên', 'https://script.google.com/home', 'Email'],
   ['BREVO_API_KEY', 'Brevo', 'Gửi biên bản qua email (miễn phí 300 thư/ngày, chỉ cần xác minh địa chỉ gửi) — chạy được trên Render Free', 'https://app.brevo.com/settings/keys/api', 'Email'],
   ['RESEND_API_KEY', 'Resend', 'Gửi email thay thế (cần xác minh tên miền để gửi cho người khác)', 'https://resend.com/api-keys', 'Email'],
   ['MAIL_FROM', 'Địa chỉ gửi (MAIL_FROM)', 'Email người gửi đã xác minh trong Brevo/Resend, ví dụ ten@gmail.com', 'https://app.brevo.com/senders/list', 'Email'],
@@ -70,6 +91,16 @@ for (const [k, name, desc, url, tag] of KEYS) {
   const a = document.createElement('a'); a.href = url; a.target = '_blank'; a.rel = 'noopener noreferrer'; a.textContent = 'Lấy khóa ở đây'; dd.append(a);
   rows.append(d);
 }
+document.getElementById('copyScript').onclick = async (e) => {
+  try { const t = await fetch('/api/admin/gmail-script').then((r) => { if (!r.ok) throw 0; return r.text(); });
+    await navigator.clipboard.writeText(t); e.target.textContent = 'Đã copy ✓'; setTimeout(() => (e.target.textContent = 'Copy script'), 2500);
+  } catch { show('Không copy được script', true); }
+};
+document.getElementById('testMail').onclick = async () => {
+  show('Đang gửi thư thử…');
+  try { const j = await api('/api/admin/test-mail', { to: document.getElementById('testTo').value.trim() }); show(`Đã gửi thư thử (qua ${j.via}). Kiểm tra hộp thư, kể cả mục Spam.`); }
+  catch (e) { show(e.message === 'nomail' ? 'Chưa cấu hình gửi email (chưa có GMAIL_SCRIPT_URL)' : e.message, true); }
+};
 const show = (txt, err) => { st.textContent = txt; st.className = 'status show' + (err ? ' err' : ''); };
 const NAMES = { gfree: 'Google miễn phí', mymemory: 'MyMemory', google: 'Google Cloud', deepl: 'DeepL', claude: 'Claude', elevenlabs: 'ElevenLabs', openai: 'OpenAI' };
 function render(s) {

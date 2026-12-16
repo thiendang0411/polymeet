@@ -300,14 +300,15 @@ body.hide-orig .bubble .orig:not(.pending) { display: none; }
 /* ---------- bảng bên + tab trượt ---------- */
 .panel-side { display: flex; flex-direction: column; min-height: 0; gap: 12px; padding: 14px; border-radius: 28px; overflow: hidden; transition: opacity .3s, transform .45s var(--ease); }
 .panel-top { display: flex; gap: 8px; align-items: center; }
-.seg { position: relative; flex: 1; display: grid; grid-template-columns: repeat(4, 1fr); padding: 3px; border-radius: 99px; background: rgba(118,118,128,.12); border: 0; box-shadow: none; }
+.seg { position: relative; flex: 1; display: grid; grid-template-columns: repeat(var(--tabs, 3), 1fr); padding: 3px; border-radius: 99px; background: rgba(118,118,128,.12); border: 0; box-shadow: none; }
 .seg button { position: relative; z-index: 1; padding: 8px 2px; border-radius: 99px; font-weight: 600; font-size: 12.5px; color: var(--mute); transition: color .25s; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .seg button.active { color: var(--text); }
-.seg-ind { position: absolute; top: 3px; bottom: 3px; left: 3px; width: calc((100% - 6px) / 4); border-radius: 99px; background: #fff;
+.seg-ind { position: absolute; top: 3px; bottom: 3px; left: 3px; width: calc((100% - 6px) / var(--tabs, 3)); border-radius: 99px; background: #fff;
   box-shadow: 0 3px 8px rgba(0,0,0,.12), 0 0 0 .5px rgba(0,0,0,.04); transition: transform .5s var(--ease); }
 .panes { flex: 1; min-height: 0; overflow: hidden; position: relative; }
-.track { display: flex; width: 400%; height: 100%; transition: transform .55s var(--ease); }
-.pane { width: 25%; height: 100%; display: flex; flex-direction: column; min-height: 0; padding: 2px; transition: opacity .45s; opacity: .2; }
+.panel-side { --tabs: 3; }
+.track { display: flex; width: calc(100% * var(--tabs)); height: 100%; transition: transform .55s var(--ease); }
+.pane { flex: 0 0 calc(100% / var(--tabs)); width: calc(100% / var(--tabs)); min-width: 0; overflow: hidden; height: 100%; display: flex; flex-direction: column; min-height: 0; padding: 2px; transition: opacity .45s; opacity: .2; }
 .pane.active { opacity: 1; }
 .pane-scroll { overflow-y: auto; flex: 1; min-height: 0; }
 .list { flex: 1; overflow-y: auto; display: flex; flex-direction: column; gap: 10px; padding: 4px 2px 10px; }

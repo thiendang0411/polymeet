@@ -300,6 +300,7 @@ async function toHtml({ minutes, meta, lang }) {
 // Hỗ trợ: Brevo (API, miễn phí 300 thư/ngày, chỉ cần xác minh 1 địa chỉ gửi), Resend (API), hoặc SMTP.
 // Gói Free của Render chặn cổng SMTP -> trên Render dùng Brevo hoặc Resend.
 function mailProvider() {
+  if (process.env.GMAIL_SCRIPT_URL) return 'gmail';
   if (process.env.BREVO_API_KEY) return 'brevo';
   if (process.env.RESEND_API_KEY) return 'resend';
   if (process.env.SMTP_HOST) return 'smtp';
@@ -315,6 +316,7 @@ async function sendMail({ to, subject, html, attachments = [] }) {
   const p = mailProvider();
   if (!p) throw Object.assign(new Error('nomail'), { code: 'nomail' });
   const from = sender();
+  if (p === 'gmail') return viaGmailScript({ to, subject, html, attachments, name: from.name });
   if (!from.email) throw Object.assign(new Error('MAIL_FROM chưa được đặt'), { code: 'nomail' });
   if (p === 'brevo') {
     const r = await fetch('https://api.brevo.com/v3/smtp/email', {
@@ -337,6 +339,46 @@ async function sendMail({ to, subject, html, attachments = [] }) {
   await tr.sendMail({ from: `${from.name} <${from.email}>`, to, subject, html, attachments });
 }
 
+/** Gửi qua Gmail của chính chủ hệ thống bằng Google Apps Script (không cần đăng ký dịch vụ email) */
+async function viaGmailScript({ to, subject, html, attachments, name }) {
+  const r = await fetch(process.env.GMAIL_SCRIPT_URL, {
+    method: 'POST', headers: { 'content-type': 'text/plain;charset=utf-8' }, redirect: 'follow',
+    body: JSON.stringify({ secret: process.env.GMAIL_SCRIPT_SECRET || '', to, subject, html, name,
+      attachments: attachments.map((a) => ({ name: a.filename, type: a.contentType || 'application/octet-stream', content: Buffer.from(a.content).toString('base64') })) }),
+  });
+  const text = await r.text();
+  let j = null; try { j = JSON.parse(text); } catch {}
+  if (!r.ok || !j || !j.ok) {
+    const why = j?.error === 'secret' ? 'mã bí mật trong script không khớp (hãy copy lại script ở trang /admin)'
+      : /<html/i.test(text) ? 'link script chưa đúng hoặc chưa đặt "Ai có quyền truy cập: Bất kỳ ai"' : (j?.error || text.slice(0, 200));
+    throw new Error(`Gmail script ${r.status}: ${why}`);
+  }
+}
+function gmailScript(secret) {
+  return `// PolyMeet: gửi biên bản cuộc họp bằng Gmail của bạn
+var SECRET = '${secret}';
+
+function doPost(e) {
+  var d = JSON.parse(e.postData.contents);
+  if (d.secret !== SECRET) return reply({ ok: false, error: 'secret' });
+  var files = (d.attachments || []).map(function (a) {
+    return Utilities.newBlob(Utilities.base64Decode(a.content), a.type, a.name);
+  });
+  MailApp.sendEmail({ to: d.to, subject: d.subject, htmlBody: d.html, name: d.name || 'PolyMeet', attachments: files });
+  return reply({ ok: true, left: MailApp.getRemainingDailyQuota() });
+}
+
+function reply(o) {
+  return ContentService.createTextOutput(JSON.stringify(o)).setMimeType(ContentService.MimeType.JSON);
+}
+
+// Bấm Chạy hàm này 1 lần để cấp quyền gửi mail
+function thuGuiMail() {
+  MailApp.sendEmail(Session.getActiveUser().getEmail(), 'PolyMeet: đã kết nối Gmail', 'Gmail của bạn đã sẵn sàng gửi biên bản cuộc họp.');
+}
+`;
+}
+
 /** Toàn bộ nội dung cuộc họp dạng văn bản (lưu trữ / gửi admin) */
 function transcriptText(archive) {
   const tz = validTz(archive.tz);
@@ -351,4 +393,4 @@ function transcriptText(archive) {
   return out.join('\n');
 }
 
-module.exports = { available, generate, buildDocx, toHtml, sendMail, mailProvider, labelsFor, fill, EMAIL_RE, transcriptText, timeline, validTz };
+module.exports = { gmailScript, available, generate, buildDocx, toHtml, sendMail, mailProvider, labelsFor, fill, EMAIL_RE, transcriptText, timeline, validTz };
