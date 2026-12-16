@@ -204,12 +204,8 @@
     localStorage.setItem('pm_rooms', JSON.stringify(l.slice(0, 15)));
   }
   function renderRecent() {
-    const l = recent();
-    $('#recentWrap').classList.toggle('hidden', !l.length);
-    $('#recentList').replaceChildren(...l.slice(0, 6).map((r) => h('a', { class: 'recent-item', href: `/r/${r.id}` },
-      h('span', { class: 'ic', html: icon(r.host ? 'crown' : 'chat') }),
-      h('span', { class: 'nm' }, r.title || t('room.untitled'), h('small', { class: 'mono' }, `#${r.id}`)),
-      h('span', { class: 'ago' }, fmtDay(r.ts)))));
+    // Danh sách cuộc họp gần đây không hiển thị ở trang chính nữa — quản lý trong /admin
+    $('#recentWrap')?.classList.add('hidden');
   }
   async function createMeeting() {
     const r = await fetch('/api/rooms', { method: 'POST' }).then((x) => x.json());
@@ -367,8 +363,46 @@
     selectTab($('.seg button.active')?.dataset.tab || 'pins', false);
     rememberRoom();
     renderMinutes(S.minutes);
+    renderClock();
     if (wasInCall) joinCall();
   }
+  // ---- Đồng hồ cuộc họp: đếm ngược, cảnh báo, chủ phòng gia hạn ----
+  let clockTimer = null;
+  function renderClock() {
+    const endsAt = S.meeting?.endsAt || 0;
+    const card = $('#clockCard'), pill = $('#clockPill');
+    $('#clockExtend').classList.toggle('hidden', !amMod());
+    if (!S.joined || !endsAt) {
+      card.classList.add('hidden'); pill.classList.add('hidden');
+      clearInterval(clockTimer); clockTimer = null; return;
+    }
+    card.classList.remove('hidden');
+    const tick = () => {
+      const left = Math.max(0, endsAt - Date.now());
+      const mm = Math.floor(left / 60000), ss = Math.floor((left % 60000) / 1000);
+      const txt = `${mm}:${String(ss).padStart(2, '0')}`;
+      $('#clockTime').textContent = txt;
+      pill.textContent = '⏱ ' + txt;
+      const warn = left <= 60000, soon = left <= 5 * 60000;
+      card.classList.toggle('warn', warn); card.classList.toggle('soon', soon && !warn);
+      pill.classList.toggle('warn', warn); pill.classList.toggle('soon', soon && !warn);
+      pill.classList.toggle('hidden', !S.inCall);
+      if (left <= 0) { clearInterval(clockTimer); clockTimer = null; }
+    };
+    clearInterval(clockTimer); tick(); clockTimer = setInterval(tick, 1000);
+  }
+  $('#clockExtend').onclick = (e) => {
+    const b = e.target.closest('[data-ext]'); if (!b || !amMod()) return;
+    socket.emit('mod', { action: 'extend', value: Number(b.dataset.ext) });
+    toast(t('meeting.extendSent', { n: b.dataset.ext }));
+  };
+  socket.on('meeting-clock', ({ endsAt, extended, leftSec, final }) => {
+    if (!S.meeting) return;
+    S.meeting.endsAt = endsAt || 0;
+    renderClock();
+    if (extended) toast(t('meeting.extended', { n: extended }));
+    else if (leftSec != null) toast(t(final ? 'meeting.lastMinute' : 'meeting.timeWarn', { n: Math.max(1, Math.round(leftSec / 60)) }), { ms: 6000 });
+  });
   function applyMe() {
     document.body.classList.toggle('is-mod', amMod());
     document.body.classList.toggle('is-host', S.me.role === 'host');
@@ -672,6 +706,38 @@
       }) : [h('div', { class: 'empty-mini' }, t('invite.none'))]));
     });
   }
+  // Chủ phòng gửi email lịch họp cho thành viên (kèm .ics nhắc lịch)
+  $('#btnSchedule').onclick = () => {
+    closeDrawers();
+    if (!S.hostKey) return toast(t('schedule.hostOnly'));
+    const now = new Date(Date.now() + 3600e3 - new Date().getTimezoneOffset() * 60e3);
+    const dtVal = now.toISOString().slice(0, 16);
+    const emails = h('textarea', { class: 'field', rows: '3', placeholder: t('schedule.emailsPh') });
+    const when = h('input', { class: 'field', type: 'datetime-local', value: dtVal });
+    const dur = h('input', { class: 'field', type: 'number', min: '0', max: '1440', value: String(S.meeting?.limitMin || 60), style: 'width:120px' });
+    const note = h('textarea', { class: 'field', rows: '2', placeholder: t('schedule.notePh') });
+    const status = h('div', { class: 'err', style: 'min-height:16px' });
+    const send = h('button', { class: 'btn accent block' }, h('span', { html: icon('mail') }), t('schedule.send'));
+    send.onclick = async () => {
+      const list = emails.value.split(/[\s,;]+/).map((x) => x.trim()).filter(Boolean);
+      if (!list.length) { status.textContent = t('schedule.needEmail'); return; }
+      send.disabled = true; status.className = 'err'; status.textContent = t('schedule.sending');
+      try {
+        const r = await fetch(`/api/room/${S.roomId}/invite-email`, { method: 'POST', headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({ hostKey: S.hostKey, emails: list, when: when.value ? new Date(when.value).getTime() : Date.now() + 3600e3, durationMin: Number(dur.value) || 0, note: note.value, lang: S.lang }) });
+        const j = await r.json().catch(() => ({}));
+        if (!r.ok) throw new Error(j.error || 'error');
+        toast(t('schedule.sent', { n: j.sent }));
+        closeSheet();
+      } catch (x) { send.disabled = false; status.textContent = x.message === 'error' ? t('schedule.failed') : x.message; }
+    };
+    openSheet(t('schedule.title'),
+      h('p', { class: 'lead sm' }, t('schedule.lead')),
+      h('label', { class: 'fl' }, t('schedule.emails')), emails,
+      h('div', { class: 'row' }, h('div', {}, h('label', { class: 'fl' }, t('schedule.when')), when), h('div', {}, h('label', { class: 'fl' }, t('schedule.dur')), dur)),
+      h('label', { class: 'fl' }, t('schedule.note')), note,
+      status, send);
+  };
   $('#btnNewMeeting').onclick = async () => {
     const w = window.open('about:blank', '_blank');
     try {

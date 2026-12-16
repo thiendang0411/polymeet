@@ -46,7 +46,7 @@
 <div class="bg"><span class="blob b1"></span><span class="blob b2"></span><span class="blob b3"></span></div>
 <div class="hw">
   <h1>Lịch sử cuộc họp</h1>
-  <p class="lead">Toàn bộ chat (cả tin nhắn riêng), lời nói đã nhận dạng và biên bản AI của mọi cuộc họp đã kết thúc. <a href="/admin">← Khóa API</a></p>
+  <p class="lead">Toàn bộ chat (cả tin nhắn riêng), lời nói đã nhận dạng và biên bản AI của mọi cuộc họp đã kết thúc. <a href="/admin/dashboard">← Bảng điều khiển</a> · <a href="/admin">Khóa API</a></p>
   <form class="bar glass" id="f">
     <input type="search" id="q" placeholder="Tìm theo nội dung, tên người, tên phòng…">
     <label>Từ <input type="date" id="from"></label>
@@ -100,11 +100,19 @@ async function open(id) {
       <a class="btn accent sm" href="/api/admin/history/${encodeURIComponent(a.id)}/docx?lang=vi">Tải biên bản Word (Tiếng Việt)</a>
       <a class="btn sm" href="/api/admin/history/${encodeURIComponent(a.id)}/docx?lang=en">Word (English)</a>
       <a class="btn sm" href="/api/admin/history/${encodeURIComponent(a.id)}/txt">Tải toàn bộ chat (.txt)</a>
+      <button class="btn sm danger" type="button" onclick="delOne('${encodeURIComponent(a.id)}')">Xoá cuộc họp này</button>
     </div>
     ${d ? `<div class="sec">Tóm tắt</div><div>${esc(d.summary)}</div>
       ${d.tasks?.length ? `<div class="sec">Phân công</div><table class="tk"><tr><th>#</th><th>Công việc</th><th>Người thực hiện</th><th>Thời hạn</th></tr>${d.tasks.map((t, i) => `<tr><td>${i + 1}</td><td>${esc(t.task)}</td><td>${esc(t.owner || '—')}</td><td>${esc(t.deadline || '—')}</td></tr>`).join('')}</table>` : ''}` : ''}
     <div class="sec">Toàn bộ nội dung (${rows.length})</div>
     <div class="log">${rows.map((r) => r.html).join('') || '<div class="empty">Trống</div>'}</div>`;
+}
+async function delOne(id) {
+  if (!confirm('Xoá vĩnh viễn cuộc họp này khỏi lịch sử? Không thể hoàn tác.')) return;
+  const r = await fetch('/api/admin/history/delete', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ ids: [decodeURIComponent(id)] }) });
+  if (!r.ok) { alert('Xoá không thành công.'); return; }
+  $('#detail').innerHTML = '<div class="empty">Đã xoá cuộc họp.</div>';
+  load();
 }
 $('#f').onsubmit = (e) => { e.preventDefault(); load(); };
 load();

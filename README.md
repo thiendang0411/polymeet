@@ -44,7 +44,14 @@ Tuỳ chọn khác:
 - Chat tự dịch (xem bản gốc), trả lời, ghim, thả cảm xúc, @nhắc tên, tìm kiếm, gửi file/ảnh/tin nhắn thoại
 - **Biên bản AI** (tab Biên bản): Claude tóm tắt nội dung chat và lời nói, rút ra kết luận, phân công việc cho từng thành viên (người thực hiện, thời hạn, mức ưu tiên); tải file **Word** theo thể thức văn bản hành chính (A4, lề 2/2/3/1,5 cm, Times New Roman, quốc hiệu, bảng phân công, chữ ký). Model mặc định `claude-opus-5-5` (`MINUTES_MODEL`)
 - **Gửi biên bản qua email**: khi rời phòng hoặc khi chủ phòng bấm *Kết thúc cuộc họp cho mọi người*, mỗi người được hỏi có muốn nhận biên bản qua email; biên bản (kèm file Word, theo ngôn ngữ của người nhận) được gửi khi cuộc họp kết thúc
-- **Lịch sử cuộc họp** (`/admin/history`): lưu toàn bộ chat (cả tin riêng), lời nói và biên bản của mọi cuộc họp đã kết thúc; tìm theo nội dung, người, ngày; tải Word / .txt. Đặt `ADMIN_EMAIL` để mỗi cuộc họp còn được gửi bản lưu (Word + .txt + .json) về email quản trị
+- **Trang quản trị** (`/admin/dashboard`): tài khoản gốc `admin`/`admin` **bắt buộc đổi mật khẩu ngay lần đầu**. Gồm:
+  - **Bảng điều khiển trực tiếp**: xem mọi cuộc họp đang diễn ra, số người, thời gian còn lại; gia hạn, khoá, kết thúc từ xa; **theo dõi ngầm** (xem chat, phụ đề, danh sách người theo thời gian thực mà không hiển thị với người trong phòng — chỉ dùng cho quản trị, tuân thủ quy định pháp luật về quyền riêng tư).
+  - **Giới hạn thời lượng họp**: đặt số phút mặc định; cảnh báo trước khi hết giờ và 1 phút cuối; chủ phòng hoặc quản trị gia hạn (+15/+30′); tự kết thúc nếu không gia hạn.
+  - **Thông báo email** cho quản trị khi cuộc họp bắt đầu / kết thúc / hết giờ / có người bị mời ra / bị chặn (bật tắt từng loại).
+  - **Thống kê**: số cuộc họp, biên bản AI, email đã gửi, lưu trữ theo ngày.
+  - **Chặn & giới hạn**: chặn theo tên / thiết bị / IP; số người tối đa mỗi phòng; số phòng họp cùng lúc tối đa.
+- **Chủ phòng gửi lịch họp qua email**: nút *Gửi lịch họp qua email* trong phòng — gửi cho thành viên liên kết phòng kèm tệp lịch `.ics` (nhắc trước 10 phút).
+- **Lịch sử cuộc họp** (`/admin/history`): lưu toàn bộ chat (cả tin riêng), lời nói và biên bản của mọi cuộc họp đã kết thúc; tìm theo nội dung, người, ngày; tải Word / .txt; **xoá** cuộc họp. Đặt `ADMIN_EMAIL` để mỗi cuộc họp còn được gửi bản lưu (Word + .txt + .json) về email quản trị
 - Số tin chưa đọc hiện trên tiêu đề và biểu tượng tab trình duyệt
 - Giao diện Glassmorphism, tab trượt, hiệu ứng chuyển màn hình
 
@@ -73,4 +80,15 @@ Tuỳ chọn khác:
 3. Điền khóa API ở tab **Environment** của dịch vụ `polymeet` (có thể để trống, app vẫn chạy bằng dịch miễn phí).
 4. Link app có dạng `https://polymeet-xxxx.onrender.com`.
 
-Giới hạn gói Free: ngủ sau 15 phút không ai dùng (lần mở đầu tiên chờ khoảng 1 phút); khi khởi động lại thì lịch sử chat, file đã gửi và cài đặt phòng bị xóa. Link mời và quyền chủ phòng **vẫn giữ nguyên** nhờ `ROOM_SECRET`.
+Giới hạn gói Free: ngủ sau 15 phút không ai dùng (lần mở đầu tiên chờ khoảng 1 phút); khi khởi động lại thì file đã gửi và cài đặt phòng trên đĩa bị xóa. Link mời và quyền chủ phòng **vẫn giữ nguyên** nhờ `ROOM_SECRET`.
+
+## Lưu trữ bền vững bằng Supabase (miễn phí, khuyên dùng)
+
+Gói Render Free mất ổ đĩa khi khởi động lại. Bật Supabase để **tài khoản quản trị, cài đặt, khóa API đã nhập ở `/admin` và lịch sử cuộc họp** không bị mất:
+
+1. Tạo project miễn phí ở https://supabase.com (hoặc dùng project sẵn có).
+2. Chạy migration trong thư mục [`supabase/`](supabase/) (SQL Editor → dán file `polymeet_storage.sql` → Run) để tạo schema `polymeet` và các hàm `pm_*`.
+3. Vào **Project Settings → API**, lấy **Project URL** và **publishable key** (`sb_publishable_...`).
+4. Trên Render, đặt `SUPABASE_URL` và `SUPABASE_KEY` ở tab **Environment**, rồi deploy lại.
+
+Dữ liệu nằm trong schema riêng `polymeet`, chỉ truy cập được qua các hàm `pm_*` có kiểm tra một mã bí mật suy ra từ `ROOM_SECRET` của chính máy chủ (publishable key là khóa công khai nên để lộ cũng không đọc được dữ liệu). Khóa API lưu trong Supabase được **mã hoá AES-256-GCM** bằng khóa dẫn xuất từ `ROOM_SECRET`. Project Supabase Free tạm dừng sau 7 ngày không hoạt động — mở lại trong bảng điều khiển Supabase.

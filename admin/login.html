@@ -14,49 +14,108 @@
   .logo { width: 34px; height: 34px; border-radius: 11px; display: grid; place-items: center; color: #fff; font-weight: 800; background: var(--amber-grad, linear-gradient(135deg,#ffb340,#ff8a00)); }
   h1 { font-size: 22px; margin: 0 0 6px; letter-spacing: -.02em; }
   .lead { color: var(--muted); font-size: 13.5px; line-height: 1.5; margin: 0 0 18px; }
-  label { display: block; font-size: 13px; font-weight: 600; margin-bottom: 6px; }
+  label { display: block; font-size: 13px; font-weight: 600; margin: 12px 0 6px; }
   .pw { position: relative; }
   .pw input { width: 100%; height: 46px; border-radius: 14px; border: 1px solid rgba(0,0,0,.1); background: rgba(255,255,255,.85); padding: 0 46px 0 14px; font: inherit; font-size: 15px; }
   .pw input:focus { outline: 2px solid rgba(255,149,0,.45); outline-offset: 1px; }
   .eye { position: absolute; right: 6px; top: 6px; width: 34px; height: 34px; border-radius: 10px; color: var(--muted); }
-  .btn.accent { width: 100%; height: 46px; margin-top: 14px; font-size: 15px; }
+  .btn.accent { width: 100%; height: 46px; margin-top: 16px; font-size: 15px; }
   .err { color: #c0392b; font-size: 13px; min-height: 18px; margin-top: 10px; }
+  .ok { color: #1a7f37; }
   .hint { color: var(--muted); font-size: 12px; line-height: 1.5; margin-top: 14px; }
   .hint code { background: rgba(0,0,0,.06); padding: 1px 5px; border-radius: 6px; }
+  .warn-first { background: rgba(255,149,0,.12); border: 1px solid rgba(255,149,0,.35); border-radius: 12px; padding: 10px 12px; font-size: 12.5px; line-height: 1.5; margin-bottom: 4px; }
 </style>
 </head>
 <body>
 <div class="bg"><span class="blob b1"></span><span class="blob b2"></span><span class="blob b3"></span></div>
 <div class="wrap">
-  <form class="card glass" id="f" autocomplete="on">
+  <!-- Đăng nhập -->
+  <form class="card glass" id="fLogin" autocomplete="on">
     <div class="brand"><span class="logo">P</span>PolyMeet</div>
     <h1>Đăng nhập quản trị</h1>
-    <p class="lead">Quản lý khóa API, email và lịch sử cuộc họp.</p>
-    <label for="pw">Mật khẩu quản trị</label>
+    <p class="lead">Quản lý cuộc họp, email, khóa API và lịch sử.</p>
+    <label for="user">Tên đăng nhập</label>
+    <div class="pw"><input id="user" name="username" type="text" autocomplete="username" value="admin" required></div>
+    <label for="pw">Mật khẩu</label>
     <div class="pw">
-      <input id="pw" name="password" type="password" autocomplete="current-password" required autofocus>
+      <input id="pw" name="password" type="password" autocomplete="current-password" required>
       <button class="eye" type="button" id="eye" aria-label="Hiện mật khẩu">👁</button>
     </div>
     <button class="btn accent" type="submit" id="go">Đăng nhập</button>
     <div class="err" id="err" role="alert"></div>
-    <p class="hint">Mật khẩu là giá trị biến <code>ADMIN_PASSWORD</code> trên máy chủ. Trên Render: dịch vụ polymeet → <b>Environment</b> → bấm biểu tượng con mắt ở dòng <code>ADMIN_PASSWORD</code>. Đăng nhập được giữ 7 ngày trên trình duyệt này.</p>
+    <p class="hint" id="hint">Tài khoản mặc định ban đầu là <code>admin</code> / <code>admin</code>. Hệ thống sẽ bắt đổi mật khẩu ngay lần đăng nhập đầu tiên.</p>
+  </form>
+
+  <!-- Bắt buộc đổi mật khẩu lần đầu / đổi tài khoản -->
+  <form class="card glass hidden" id="fChange" autocomplete="off">
+    <div class="brand"><span class="logo">P</span>PolyMeet</div>
+    <h1 id="changeTitle">Đặt mật khẩu mới</h1>
+    <p class="lead" id="changeLead">Lần đầu đăng nhập bằng tài khoản mặc định. Hãy đặt tên đăng nhập và mật khẩu riêng để bảo mật.</p>
+    <div class="warn-first" id="firstNote">Đây là tài khoản quản trị gốc — người có nó xem và điều khiển được mọi cuộc họp. Hãy đặt mật khẩu mạnh và giữ kín.</div>
+    <div id="curWrap" class="hidden">
+      <label for="cur">Mật khẩu hiện tại</label>
+      <div class="pw"><input id="cur" type="password" autocomplete="current-password"></div>
+    </div>
+    <label for="nuser">Tên đăng nhập mới</label>
+    <div class="pw"><input id="nuser" type="text" autocomplete="off" value="admin"></div>
+    <label for="npw">Mật khẩu mới (tối thiểu 8 ký tự)</label>
+    <div class="pw">
+      <input id="npw" type="password" autocomplete="new-password" minlength="8" required>
+      <button class="eye" type="button" id="eye2" aria-label="Hiện mật khẩu">👁</button>
+    </div>
+    <label for="npw2">Nhập lại mật khẩu mới</label>
+    <div class="pw"><input id="npw2" type="password" autocomplete="new-password" required></div>
+    <button class="btn accent" type="submit" id="go2">Lưu và tiếp tục</button>
+    <div class="err" id="err2" role="alert"></div>
   </form>
 </div>
 <script>
-const err = document.getElementById('err'), pw = document.getElementById('pw'), go = document.getElementById('go');
+const $ = (id) => document.getElementById(id);
+const err = $('err'), err2 = $('err2');
 const next = (() => { const n = new URLSearchParams(location.search).get('next') || '/admin'; return /^\/(admin|api\/admin)(\/|\?|$)/.test(n) && !n.startsWith('//') ? n : '/admin'; })();
-fetch('/api/admin/login-info').then((r) => r.json()).then((j) => {
-  if (!j.enabled) { err.textContent = 'Máy chủ chưa đặt ADMIN_PASSWORD (ít nhất 8 ký tự), nên chưa đăng nhập từ xa được.'; go.disabled = true; }
-});
-document.getElementById('eye').onclick = () => { pw.type = pw.type === 'password' ? 'text' : 'password'; pw.focus(); };
-document.getElementById('f').addEventListener('submit', async (e) => {
-  e.preventDefault(); err.textContent = ''; go.disabled = true; go.textContent = 'Đang đăng nhập…';
+const forceChange = new URLSearchParams(location.search).get('change') === '1';
+
+function showChange(first) {
+  $('fLogin').classList.add('hidden'); $('fChange').classList.remove('hidden');
+  $('curWrap').classList.toggle('hidden', first);
+  $('cur').required = !first;
+  $('firstNote').classList.toggle('hidden', !first);
+  $('changeTitle').textContent = first ? 'Đổi mật khẩu lần đầu' : 'Đổi tài khoản quản trị';
+  $('npw').focus();
+}
+$('eye').onclick = () => { $('pw').type = $('pw').type === 'password' ? 'text' : 'password'; $('pw').focus(); };
+$('eye2').onclick = () => { for (const id of ['npw', 'npw2']) $(id).type = $('npw').type === 'password' ? 'text' : 'password'; };
+
+if (forceChange) {
+  // Đã đăng nhập nhưng còn dùng mật khẩu mặc định -> hiện form đổi ngay
+  fetch('/api/admin/me').then((r) => r.json()).then((j) => { if (j.user) $('nuser').value = j.user; showChange(true); }).catch(() => showChange(true));
+}
+
+$('fLogin').addEventListener('submit', async (e) => {
+  e.preventDefault(); err.textContent = ''; $('go').disabled = true; $('go').textContent = 'Đang đăng nhập…';
   try {
-    const r = await fetch('/api/admin/login', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ password: pw.value }) });
+    const r = await fetch('/api/admin/login', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ user: $('user').value, password: $('pw').value }) });
     const j = await r.json().catch(() => ({}));
     if (!r.ok) throw new Error(j.error || `Lỗi ${r.status}`);
+    if (j.mustChange) { $('nuser').value = $('user').value; showChange(true); return; }
     location.replace(next);
-  } catch (x) { err.textContent = x.message; pw.select(); go.disabled = false; go.textContent = 'Đăng nhập'; }
+  } catch (x) { err.textContent = x.message; $('pw').select(); $('go').disabled = false; $('go').textContent = 'Đăng nhập'; }
+});
+
+$('fChange').addEventListener('submit', async (e) => {
+  e.preventDefault(); err2.textContent = '';
+  if ($('npw').value !== $('npw2').value) { err2.textContent = 'Hai lần nhập mật khẩu chưa khớp.'; return; }
+  $('go2').disabled = true; $('go2').textContent = 'Đang lưu…';
+  try {
+    const body = { user: $('nuser').value, password: $('npw').value };
+    if (!$('curWrap').classList.contains('hidden')) body.current = $('cur').value;
+    const r = await fetch('/api/admin/account', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
+    const j = await r.json().catch(() => ({}));
+    if (!r.ok) throw new Error(j.error || `Lỗi ${r.status}`);
+    err2.textContent = 'Đã lưu. Đang chuyển tới trang quản trị…'; err2.className = 'err ok';
+    setTimeout(() => location.replace(next), 700);
+  } catch (x) { err2.textContent = x.message; $('go2').disabled = false; $('go2').textContent = 'Lưu và tiếp tục'; }
 });
 </script>
 </body>

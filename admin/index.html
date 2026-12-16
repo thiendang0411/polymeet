@@ -60,12 +60,13 @@
     <div class="actions">
       <button class="btn accent" type="submit">Lưu khóa</button>
       <button class="btn" type="button" id="test">Thử khóa & đo tốc độ</button>
+      <a class="btn" href="/admin/dashboard">Bảng điều khiển</a>
       <a class="btn" href="/admin/history">Lịch sử cuộc họp</a>
       <a class="btn" href="/">Về PolyMeet</a>
       <button class="btn" type="button" id="logout">Đăng xuất</button>
     </div>
     <div class="status" id="st"></div>
-    <p class="note">Trang này chỉ mở được trên máy chạy server (localhost), hoặc trên máy chủ sau khi đăng nhập bằng mật khẩu quản trị (ADMIN_PASSWORD). Người vào qua link mời không truy cập được. Khóa không bao giờ được gửi lại trình duyệt — chỉ hiện 4 ký tự cuối.</p>
+    <p class="note">Trang này chỉ mở được trên máy chạy server (localhost), hoặc sau khi đăng nhập quản trị. Người vào qua link mời không truy cập được. Khóa không bao giờ được gửi lại trình duyệt — chỉ hiện 4 ký tự cuối. Khi đã bật Supabase, khóa nhập ở đây được lưu mã hoá và không mất khi máy chủ khởi động lại.</p>
   </form>
 </div>
 <script>

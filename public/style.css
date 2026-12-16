@@ -394,6 +394,8 @@ label.set-row { cursor: pointer; }
 .mod-only { display: none !important; }
 body.is-mod .mod-only { display: revert !important; }
 body.is-mod section.mod-only { display: flex !important; }
+.only-host { display: none !important; }
+body.is-host .only-host { display: revert !important; }
 
 /* ================= Nút vàng cam · liquid glass · slide motion ================= */
 :root {
@@ -873,3 +875,20 @@ body.annot-open { overscroll-behavior: none; }
 .lb-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
 .lb-more { font-size: 12px; color: var(--muted); padding-left: 40px; }
 @media (max-width: 760px) { .lobby-bar { top: max(10px, env(safe-area-inset-top)); } .lb-row { flex-wrap: wrap; } .lb-name { flex-basis: calc(100% - 44px); white-space: normal; } }
+
+/* Đồng hồ cuộc họp */
+.clock-card{display:flex;align-items:center;justify-content:space-between;gap:8px;margin:8px 0;padding:8px 10px;border-radius:12px;background:var(--surface-2,rgba(127,127,127,.1));font-variant-numeric:tabular-nums}
+.clock-card.soon{background:rgba(234,179,8,.16)}
+.clock-card.warn{background:rgba(239,68,68,.18)}
+.clock-card #clockMain{display:flex;align-items:center;gap:6px;font-size:15px}
+.clock-card #clockMain svg{width:16px;height:16px}
+.clock-card.warn{animation:clockPulse 1s ease-in-out infinite}
+@keyframes clockPulse{50%{opacity:.55}}
+.clock-extend{display:flex;gap:6px}
+.pill.clock{font-variant-numeric:tabular-nums}
+.pill.clock.soon{background:rgba(234,179,8,.25)}
+.pill.clock.warn{background:rgba(239,68,68,.3);color:#fff}
+
+/* Nhãn biểu mẫu nhỏ trong sheet */
+label.fl { display:block; font-size:12.5px; font-weight:600; color:var(--muted); margin:10px 0 4px; }
+.sheet textarea.field { resize:vertical; min-height:44px; padding:10px 12px; line-height:1.4; }

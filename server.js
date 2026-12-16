@@ -1,5 +1,6 @@
 const path = require('path');
 const fs = require('fs');
+const PLATFORM_ENV = { ...process.env }; // biến do nền tảng (Render) đặt, trước khi nạp file/DB
 // Đọc khóa API từ file .env (nếu có) trước khi nạp bộ dịch và giọng đọc
 // Trên máy chủ: DATA_DIR trỏ tới ổ đĩa lưu trữ lâu dài (phòng, file tải lên, khóa nhập qua /admin)
 const DATA_DIR = path.resolve(process.env.DATA_DIR || path.join(__dirname, 'data'));
@@ -20,6 +21,7 @@ const { Server } = require('socket.io');
 const { translate, translateDict, providers, reloadKeys, LANG_NAMES } = require('./translator');
 const tts = require('./tts');
 const minutes = require('./minutes');
+const db = require('./db');
 
 const PORT = process.env.PORT || 3000;
 const UPLOAD_DIR = process.env.DATA_DIR ? path.join(DATA_DIR, 'uploads') : path.join(__dirname, 'uploads');
@@ -46,7 +48,7 @@ const COLORS = ['#f97316', '#22c55e', '#38bdf8', '#a855f7', '#ec4899', '#14b8a6'
 // =================== Phòng (lưu xuống đĩa) ===================
 const rooms = new Map();
 const runtime = new Map(); // id -> { users, waiting, hostMuted }
-const rt = (id) => { if (!runtime.has(id)) runtime.set(id, { users: new Map(), waiting: new Map(), hostMuted: new Set() }); return runtime.get(id); };
+const rt = (id) => { if (!runtime.has(id)) runtime.set(id, { users: new Map(), waiting: new Map(), hostMuted: new Set(), observers: new Set() }); return runtime.get(id); };
 
 for (const f of fs.readdirSync(ROOMS_DIR)) {
   try { const r = JSON.parse(fs.readFileSync(path.join(ROOMS_DIR, f), 'utf8')); rooms.set(r.id, r); } catch { /* bỏ qua */ }
@@ -120,9 +122,69 @@ app.use('/uploads', express.static(UPLOAD_DIR, {
   },
 }));
 
+// ---------- Chủ phòng gửi email lịch họp cho thành viên ----------
+const inviteBudgetHttp = new Map(); // roomId -> { n, day }
+function icsEscape(s) { return String(s || '').replace(/([,;\\])/g, '\\$1').replace(/\n/g, '\\n'); }
+function buildIcs({ uid, title, desc, url, start, durMin, tz }) {
+  const dt = (ms) => new Date(ms).toISOString().replace(/[-:]/g, '').replace(/\.\d{3}/, '');
+  const end = start + (durMin > 0 ? durMin : 60) * 60e3;
+  return ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//PolyMeet//VN', 'CALSCALE:GREGORIAN', 'METHOD:REQUEST',
+    'BEGIN:VEVENT', `UID:${uid}`, `DTSTAMP:${dt(Date.now())}`, `DTSTART:${dt(start)}`, `DTEND:${dt(end)}`,
+    `SUMMARY:${icsEscape(title)}`, `DESCRIPTION:${icsEscape(desc + '\n\n' + url)}`, `URL:${icsEscape(url)}`, `LOCATION:${icsEscape(url)}`,
+    'BEGIN:VALARM', 'TRIGGER:-PT10M', 'ACTION:DISPLAY', `DESCRIPTION:${icsEscape(title)}`, 'END:VALARM',
+    'END:VEVENT', 'END:VCALENDAR'].join('\r\n');
+}
+app.post('/api/room/:id/invite-email', async (req, res) => {
+  const r = rooms.get(String(req.params.id)) || (signedId(String(req.params.id)) ? getRoom(String(req.params.id)) : null);
+  if (!r) return res.status(404).json({ error: 'Không tìm thấy phòng' });
+  const { hostKey, emails, when, durationMin, note, lang } = req.body || {};
+  if (!hostKey || sha(hostKey) !== r.hostKeyHash) return res.status(403).json({ error: 'Chỉ chủ phòng mới gửi được lịch họp' });
+  if (!minutes.mailProvider()) return res.status(503).json({ error: 'Máy chủ chưa cấu hình gửi email (xem trang Khóa API)' });
+  const list = [...new Set((Array.isArray(emails) ? emails : []).map((e) => String(e).trim().toLowerCase()).filter((e) => minutes.EMAIL_RE.test(e)))].slice(0, 50);
+  if (!list.length) return res.status(400).json({ error: 'Chưa có địa chỉ email hợp lệ nào' });
+  const day = new Date().toISOString().slice(0, 10);
+  const b = inviteBudgetHttp.get(r.id) || { n: 0, day };
+  if (b.day !== day) { b.n = 0; b.day = day; }
+  if (b.n + list.length > 200) return res.status(429).json({ error: 'Phòng này đã gửi quá nhiều lời mời hôm nay, thử lại ngày mai' });
+  b.n += list.length; inviteBudgetHttp.set(r.id, b);
+
+  const l = LANG_OK(lang);
+  const start = Number(when) || Date.now() + 3600e3;
+  const dur = num(durationMin, 0, 1440);
+  const tz = 'Asia/Ho_Chi_Minh';
+  const url = `${originOf(req.headers)}/r/${r.id}`;
+  const title = (r.title || 'Cuộc họp PolyMeet').slice(0, 120);
+  const whenTxt = new Date(start).toLocaleString(l === 'vi' ? 'vi-VN' : 'en-GB', { timeZone: tz, dateStyle: 'full', timeStyle: 'short' });
+  const safeNote = esc(clip(note, 1000));
+  const html = `<div style="font-family:system-ui,Segoe UI,Arial,sans-serif;max-width:560px">
+    <h2 style="margin:0 0 4px">${esc(title)}</h2>
+    <p style="color:#555;margin:0 0 14px">${l === 'vi' ? 'Bạn được mời tham gia cuộc họp trực tuyến trên PolyMeet.' : 'You are invited to an online meeting on PolyMeet.'}</p>
+    <table cellpadding="6" style="border-collapse:collapse;font-size:14px">
+      <tr><td><b>${l === 'vi' ? 'Thời gian' : 'Time'}</b></td><td>${esc(whenTxt)}</td></tr>
+      ${dur > 0 ? `<tr><td><b>${l === 'vi' ? 'Thời lượng' : 'Duration'}</b></td><td>${dur} ${l === 'vi' ? 'phút' : 'min'}</td></tr>` : ''}
+      <tr><td><b>${l === 'vi' ? 'Phòng' : 'Room'}</b></td><td><code>${esc(r.id)}</code></td></tr>
+    </table>
+    ${safeNote ? `<p style="margin:12px 0;white-space:pre-wrap">${safeNote}</p>` : ''}
+    <p style="margin:18px 0"><a href="${esc(url)}" style="background:#ff8a00;color:#fff;padding:11px 20px;border-radius:10px;text-decoration:none;font-weight:600">${l === 'vi' ? 'Vào phòng họp' : 'Join the meeting'}</a></p>
+    <p style="color:#888;font-size:12px">${esc(url)}</p>
+    <p style="color:#aaa;font-size:11px">${l === 'vi' ? 'Tệp đính kèm .ics giúp thêm vào lịch và nhắc trước 10 phút.' : 'The attached .ics adds it to your calendar with a 10-minute reminder.'}</p>
+  </div>`;
+  const ics = buildIcs({ uid: `${r.id}-${start}@polymeet`, title, desc: clip(note, 500), url, start, durMin: dur, tz });
+  let sent = 0; const errors = [];
+  for (const to of list) {
+    try { await minutes.sendMail({ to, subject: `${l === 'vi' ? 'Lời mời họp' : 'Meeting invite'}: ${title}`, html, attachments: [{ filename: 'polymeet.ics', content: Buffer.from(ics, 'utf8'), contentType: 'text/calendar' }] }); sent++; bump('mail'); }
+    catch (e) { errors.push(String(e.message).slice(0, 120)); }
+  }
+  res.json({ ok: true, sent, failed: list.length - sent, errors: errors.slice(0, 3) });
+});
+
 app.get('/healthz', (_req, res) => res.type('text/plain').send('ok'));
 app.get('/api/config', (_req, res) => res.json({ languages: LANG_NAMES, maxFileMb: MAX_FILE_MB, translate: providers, tts: tts.provider, minutes: minutes.available(), mail: !!minutes.mailProvider() }));
-app.post('/api/rooms', (_req, res) => res.json(createRoom()));
+app.post('/api/rooms', (_req, res) => {
+  const cap = adminSettings().maxRooms;
+  if (cap > 0 && [...rooms.values()].filter((r) => r.meeting).length >= cap) return res.status(429).json({ error: 'Đã đạt số phòng họp tối đa, thử lại sau' });
+  res.json(createRoom());
+});
 app.get('/api/rooms/:id', (req, res) => {
   const r = getRoom(req.params.id);
   if (!r) return res.status(404).json({ error: 'notfound' });
@@ -178,68 +240,153 @@ async function prewarmI18n() {
   }
 }
 
-// ================= Trang quản trị khóa API (/admin) =================
-// Chỉ mở được từ chính máy chạy server: kết nối loopback, không qua tunnel/proxy, đúng Host và Origin.
+// ================= Quản trị (/admin) =================
 const KEY_NAMES = ['GOOGLE_TRANSLATE_API_KEY', 'ANTHROPIC_API_KEY', 'ELEVENLABS_API_KEY', 'OPENAI_API_KEY', 'DEEPL_API_KEY', 'GMAIL_SCRIPT_URL', 'BREVO_API_KEY', 'RESEND_API_KEY', 'MAIL_FROM', 'ADMIN_EMAIL'];
 const LOCAL_HOSTS = new Set([`localhost:${PORT}`, `127.0.0.1:${PORT}`, `[::1]:${PORT}`]);
-// ---- Đăng nhập quản trị ----
-const adminPass = () => { const p = process.env.ADMIN_PASSWORD || ''; return p.length >= 8 ? p : ''; };
+
+// ---- Cài đặt quản trị (lưu bền vững qua db) ----
+const SETTINGS_DEFAULT = {
+  durationMin: 0, warnMin: 5, // 0 = không giới hạn thời lượng
+  notifyEmail: '', notify: { start: true, end: true, timeout: true, kick: false, blocked: false },
+  maxPerRoom: 0, maxRooms: 0, // 0 = không giới hạn
+  invites: true, inviteDailyCap: 100,
+  blocked: [], // [{ type: 'name'|'ip'|'device', value, note, ts }]
+};
+function adminSettings() {
+  const s = db.get('settings', {}) || {};
+  return { ...SETTINGS_DEFAULT, ...s, notify: { ...SETTINGS_DEFAULT.notify, ...(s.notify || {}) }, blocked: Array.isArray(s.blocked) ? s.blocked : [] };
+}
+const notifyTo = () => { const s = adminSettings(); const e = (s.notifyEmail || process.env.ADMIN_EMAIL || '').trim(); return minutes.EMAIL_RE.test(e) ? e : ''; };
+/** Thông báo email cho quản trị viên theo loại sự kiện đã bật trong cài đặt */
+async function notifyAdmin(kind, subject, html, attachments) {
+  const to = notifyTo();
+  if (!to || !adminSettings().notify[kind] || !minutes.mailProvider()) return false;
+  try { await minutes.sendMail({ to, subject: `[PolyMeet] ${subject}`, html, attachments }); bump('mail'); return true; }
+  catch (e) { console.log(`Gửi thông báo quản trị (${kind}) lỗi: ${String(e.message).slice(0, 200)}`); return false; }
+}
+const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+let PUBLIC_ORIGIN = process.env.PUBLIC_URL || (process.env.RENDER_EXTERNAL_URL || '');
+const originOf = (headers = {}) => {
+  const host = headers['x-forwarded-host'] || headers.host;
+  if (!host) return PUBLIC_ORIGIN || `http://localhost:${PORT}`;
+  const proto = String(headers['x-forwarded-proto'] || '').split(',')[0].trim() || (LOCAL_HOSTS.has(host) ? 'http' : 'https');
+  return `${proto}://${host}`;
+};
+
+// ---- Thống kê sử dụng theo ngày ----
+const usage = {};
+const today = () => new Date().toISOString().slice(0, 10);
+function bump(k, n = 1) { const d = (usage[today()] ||= {}); d[k] = (d[k] || 0) + n; usageDirty = true; }
+let usageDirty = false;
+setInterval(() => {
+  if (!usageDirty) return; usageDirty = false;
+  const all = { ...(db.get('usage', {}) || {}) };
+  for (const [d, v] of Object.entries(usage)) { all[d] = { ...(all[d] || {}) }; for (const [k, n] of Object.entries(v)) all[d][k] = (all[d][k] || 0) + n; delete usage[d]; }
+  const keep = Object.keys(all).sort().slice(-120); // giữ 120 ngày
+  db.set('usage', Object.fromEntries(keep.map((d) => [d, all[d]]))).catch(() => {});
+}, 60e3).unref();
+
+// ---- Tài khoản quản trị: mặc định admin/admin, bắt buộc đổi ở lần đăng nhập đầu ----
+const pwHash = (pw, salt) => crypto.scryptSync(String(pw), salt, 32).toString('hex');
+const DEFAULT_ACCOUNT = { user: 'admin', salt: 'polymeet-default', hash: pwHash('admin', 'polymeet-default'), mustChange: true };
+const account = () => db.get('admin') || DEFAULT_ACCOUNT;
 const ADMIN_COOKIE = 'pm_admin', ADMIN_TTL = 7 * 864e5;
-const adminSig = (exp) => hmac(`admin:${exp}:${crypto.createHash('sha256').update(adminPass()).digest('hex').slice(0, 16)}`).slice(0, 40);
-function readCookie(req, name) {
-  for (const part of String(req.headers.cookie || '').split(';')) { const i = part.indexOf('='); if (i > 0 && part.slice(0, i).trim() === name) return decodeURIComponent(part.slice(i + 1).trim()); }
+const adminSig = (exp) => hmac(`admin:${exp}:${account().user}:${account().hash.slice(0, 16)}`).slice(0, 40);
+function readCookie(headers, name) {
+  for (const part of String(headers.cookie || '').split(';')) { const i = part.indexOf('='); if (i > 0 && part.slice(0, i).trim() === name) return decodeURIComponent(part.slice(i + 1).trim()); }
   return '';
 }
-function adminCookieOk(req) {
-  const [exp, sig] = readCookie(req, ADMIN_COOKIE).split('.');
+function adminCookieOk(headers) {
+  const [exp, sig] = readCookie(headers, ADMIN_COOKIE).split('.');
   if (!exp || !sig || Number(exp) < Date.now()) return false;
   const a = Buffer.from(sig), b = Buffer.from(adminSig(exp));
   return a.length === b.length && crypto.timingSafeEqual(a, b);
 }
 const isHttps = (req) => req.secure || String(req.headers['x-forwarded-proto'] || '').split(',')[0].trim() === 'https';
-const loginTries = new Map();
-app.get('/admin/login', (_req, res) => res.sendFile(path.join(__dirname, 'admin', 'login.html')));
-app.get('/api/admin/login-info', (_req, res) => res.json({ enabled: !!adminPass() }));
-app.post('/api/admin/login', (req, res) => {
-  const origin = req.headers.origin;
-  if (origin && origin !== `https://${req.headers.host}` && origin !== `http://${req.headers.host}`) return res.status(403).end();
-  if (!adminPass()) return res.status(400).json({ error: 'Chưa đặt ADMIN_PASSWORD (ít nhất 8 ký tự) trên máy chủ' });
-  const ip = String(req.headers['x-forwarded-for'] || req.socket.remoteAddress || '').split(',')[0].trim();
-  const now = Date.now(), t = (loginTries.get(ip) || []).filter((x) => now - x < 10 * 60e3);
-  if (t.length >= 10) return res.status(429).json({ error: 'Sai quá nhiều lần, thử lại sau 10 phút' });
-  const given = String(req.body?.password || '');
-  const a = crypto.createHash('sha256').update(given).digest(), b = crypto.createHash('sha256').update(adminPass()).digest();
-  if (!crypto.timingSafeEqual(a, b)) { t.push(now); loginTries.set(ip, t); return res.status(401).json({ error: 'Sai mật khẩu' }); }
-  loginTries.delete(ip);
-  const exp = now + ADMIN_TTL;
-  res.cookie(ADMIN_COOKIE, `${exp}.${adminSig(exp)}`, { httpOnly: true, sameSite: 'strict', secure: isHttps(req), maxAge: ADMIN_TTL, path: '/' });
-  res.json({ ok: true });
-});
-app.post('/api/admin/logout', (_req, res) => { res.clearCookie(ADMIN_COOKIE, { path: '/' }); res.json({ ok: true }); });
-
-function localOnly(req, res, next) {
+const clientIp = (headers, addr) => String(headers['cf-connecting-ip'] || String(headers['x-forwarded-for'] || '').split(',')[0] || addr || '').trim();
+const setAdminCookie = (req, res) => { const exp = Date.now() + ADMIN_TTL; res.cookie(ADMIN_COOKIE, `${exp}.${adminSig(exp)}`, { httpOnly: true, sameSite: 'strict', secure: isHttps(req), maxAge: ADMIN_TTL, path: '/' }); };
+const sameOriginReq = (req) => { const o = req.headers.origin; return !o || o === `https://${req.headers.host}` || o === `http://${req.headers.host}`; };
+function isLocalReq(req) {
   const ip = req.socket.remoteAddress || '';
   const loopback = ['127.0.0.1', '::1', '::ffff:127.0.0.1'].includes(ip);
   const proxied = ['cf-connecting-ip', 'cf-ray', 'x-forwarded-for', 'x-forwarded-host', 'forwarded', 'x-real-ip'].some((hd) => req.headers[hd]);
-  const hostOk = LOCAL_HOSTS.has(String(req.headers.host || '').toLowerCase());
   const origin = req.headers.origin;
-  const originOk = !origin || [...LOCAL_HOSTS].some((x) => origin === `http://${x}`);
-  if (loopback && !proxied && hostOk && originOk) return next();
-  // Trên máy chủ: đăng nhập ở /admin/login bằng ADMIN_PASSWORD
-  if (adminPass()) {
-    const sameOrigin = !origin || origin === `https://${req.headers.host}` || origin === `http://${req.headers.host}`;
-    if (!sameOrigin) return res.status(403).end();
-    if (adminCookieOk(req)) return next();
-    if (req.method === 'GET' && String(req.headers.accept || '').includes('text/html')) return res.redirect(302, '/admin/login?next=' + encodeURIComponent(req.originalUrl));
+  return loopback && !proxied && LOCAL_HOSTS.has(String(req.headers.host || '').toLowerCase()) && (!origin || [...LOCAL_HOSTS].some((x) => origin === `http://${x}`));
+}
+const loginTries = new Map();
+const tooMany = (ip) => { const now = Date.now(), t = (loginTries.get(ip) || []).filter((x) => now - x < 10 * 60e3); loginTries.set(ip, t); return t.length >= 10; };
+app.get('/admin/login', (_req, res) => res.sendFile(path.join(__dirname, 'admin', 'login.html')));
+app.use('/admin/assets', express.static(path.join(__dirname, 'admin', 'assets'), { maxAge: '1h' }));
+app.post('/api/admin/login', (req, res) => {
+  if (!sameOriginReq(req)) return res.status(403).end();
+  const ip = clientIp(req.headers, req.socket.remoteAddress);
+  if (tooMany(ip)) return res.status(429).json({ error: 'Sai quá nhiều lần, thử lại sau 10 phút' });
+  const acc = account();
+  const user = String(req.body?.user || '').trim().toLowerCase();
+  const a = Buffer.from(pwHash(String(req.body?.password || ''), acc.salt), 'hex'), b = Buffer.from(acc.hash, 'hex');
+  if (user !== acc.user || !crypto.timingSafeEqual(a, b)) { loginTries.get(ip).push(Date.now()); return res.status(401).json({ error: 'Sai tên đăng nhập hoặc mật khẩu' }); }
+  loginTries.delete(ip);
+  setAdminCookie(req, res);
+  res.json({ ok: true, mustChange: !!acc.mustChange });
+});
+app.post('/api/admin/logout', (_req, res) => { res.clearCookie(ADMIN_COOKIE, { path: '/' }); res.json({ ok: true }); });
+
+/** Bảo vệ khu quản trị: máy chạy server (localhost) vào thẳng; nơi khác phải đăng nhập */
+function adminOnly(req, res, next) {
+  if (isLocalReq(req)) return next();
+  if (!sameOriginReq(req)) return res.status(403).end();
+  const html = req.method === 'GET' && String(req.headers.accept || '').includes('text/html');
+  if (!adminCookieOk(req.headers)) {
+    if (html) return res.redirect(302, '/admin/login?next=' + encodeURIComponent(req.originalUrl));
     return res.status(401).json({ error: 'Phiên đăng nhập quản trị đã hết, hãy đăng nhập lại' });
   }
-  res.status(403).type('text/plain; charset=utf-8').send('Trang này chỉ mở được trên máy đang chạy server: http://localhost:' + PORT + '/admin');
+  // đang dùng mật khẩu mặc định -> chỉ cho phép đổi mật khẩu
+  if (account().mustChange && !['/api/admin/account', '/api/admin/me'].includes(req.path)) {
+    if (html) return res.redirect(302, '/admin/login?change=1');
+    return res.status(403).json({ error: 'mustChange' });
+  }
+  next();
+}
+const localOnly = adminOnly; // tên cũ
+app.get('/api/admin/me', adminOnly, (req, res) => res.json({ user: account().user, mustChange: !!account().mustChange && !isLocalReq(req), local: isLocalReq(req), storage: db.mode() }));
+app.post('/api/admin/account', adminOnly, async (req, res) => {
+  const acc = account();
+  const { current = '', user = acc.user, password = '' } = req.body || {};
+  const ip = clientIp(req.headers, req.socket.remoteAddress);
+  if (tooMany(ip)) return res.status(429).json({ error: 'Sai quá nhiều lần, thử lại sau 10 phút' });
+  if (!isLocalReq(req) && pwHash(current, acc.salt) !== acc.hash) { loginTries.get(ip).push(Date.now()); return res.status(401).json({ error: 'Mật khẩu hiện tại không đúng' }); }
+  const u = String(user).trim().toLowerCase();
+  if (!/^[a-z0-9._-]{3,32}$/.test(u)) return res.status(400).json({ error: 'Tên đăng nhập 3–32 ký tự: chữ thường, số, . _ -' });
+  const pw = String(password);
+  if (pw.length < 8) return res.status(400).json({ error: 'Mật khẩu mới phải có ít nhất 8 ký tự' });
+  const weak = new Set(['admin', 'password', 'matkhau', '12345678', '123456789', '1234567890', 'qwertyui', 'adminadmin', 'polymeet']);
+  if (weak.has(pw.toLowerCase()) || pw.toLowerCase() === u || /^(.)\1+$/.test(pw)) return res.status(400).json({ error: 'Mật khẩu quá dễ đoán, hãy chọn mật khẩu khác' });
+  const salt = rid(16);
+  try { await db.set('admin', { user: u, salt, hash: pwHash(pw, salt), mustChange: false, changedAt: Date.now() }); }
+  catch (e) { return res.status(500).json({ error: `Không lưu được: ${String(e.message).slice(0, 120)}` }); }
+  setAdminCookie(req, res); // phiên cũ ở nơi khác bị đăng xuất (chữ ký đổi theo mật khẩu)
+  res.json({ ok: true, user: u });
+});
+
+// ---- Khóa API nhập qua trang quản trị: lưu mã hoá trong db để không mất khi khởi động lại ----
+const keyCipher = () => crypto.createHash('sha256').update(`${ROOM_SECRET}:keys`).digest();
+function sealKeys(obj) {
+  const iv = crypto.randomBytes(12), c = crypto.createCipheriv('aes-256-gcm', keyCipher(), iv);
+  const enc = Buffer.concat([c.update(JSON.stringify(obj), 'utf8'), c.final()]);
+  return { iv: iv.toString('base64'), tag: c.getAuthTag().toString('base64'), data: enc.toString('base64') };
+}
+function openKeys(box) {
+  try {
+    const d = crypto.createDecipheriv('aes-256-gcm', keyCipher(), Buffer.from(box.iv, 'base64'));
+    d.setAuthTag(Buffer.from(box.tag, 'base64'));
+    return JSON.parse(Buffer.concat([d.update(Buffer.from(box.data, 'base64')), d.final()]).toString('utf8'));
+  } catch { return {}; }
 }
 const keyHint = (v) => (v ? `••••${v.slice(-4)}` : '');
 function keyStatus() {
   return {
     keys: Object.fromEntries(KEY_NAMES.map((k) => [k, { set: !!process.env[k], hint: keyHint(process.env[k] || '') }])),
-    translate: providers, tts: tts.provider, ephemeral: !!process.env.RENDER,
+    translate: providers, tts: tts.provider, ephemeral: !!process.env.RENDER && db.mode() !== 'supabase', storage: db.mode(),
   };
 }
 function writeEnv(updates) {
@@ -269,8 +416,12 @@ app.post('/api/admin/keys', localOnly, (req, res) => {
     updates[k] = val;
   }
   for (const k of clear) if (KEY_NAMES.includes(k)) updates[k] = '';
-  writeEnv(updates);
-  for (const [k, v] of Object.entries(updates)) process.env[k] = v;
+  if (db.mode() === 'supabase') {
+    const saved = { ...openKeys(db.get('keys') || { iv: '', tag: '', data: '' }) };
+    for (const [k, v] of Object.entries(updates)) { if (v) saved[k] = v; else delete saved[k]; }
+    db.set('keys', Object.keys(saved).length ? sealKeys(saved) : null).catch((e) => console.log(`Lưu khóa vào Supabase lỗi: ${e.message}`));
+  } else writeEnv(updates);
+  for (const [k, v] of Object.entries(updates)) process.env[k] = v || PLATFORM_ENV[k] || '';
   reloadKeys(); tts.reload();
   console.log(`Đã cập nhật khóa: ${Object.keys(updates).join(', ') || '(không đổi)'} · dịch nhanh ${providers.fast} · chuẩn ${providers.quality} · giọng ${tts.provider || 'trình duyệt'}`);
   if (providers.paid) setTimeout(prewarmI18n, 1000);
@@ -338,7 +489,7 @@ app.post('/api/minutes/email', async (req, res) => {
     saveRoom(r);
     return res.json({ ok: true, when: 'end' });
   }
-  const a = readArchive(meeting);
+  const a = await readArchive(meeting);
   if (!a) return res.status(404).json({ error: 'nomeeting' });
   try {
     await mailMinutes(a, to, l);
@@ -348,44 +499,118 @@ app.post('/api/minutes/email', async (req, res) => {
   catch (e) { console.log(`Gửi biên bản lỗi: ${String(e.message).slice(0, 200)}`); res.status(502).json({ error: e.code || 'send' }); }
 });
 
+// ---------- Bảng điều khiển & quản trị cuộc họp ----------
+app.get('/admin/dashboard', adminOnly, (_req, res) => res.sendFile(path.join(__dirname, 'admin', 'dashboard.html')));
+app.get('/api/admin/dashboard', adminOnly, (req, res) => {
+  PUBLIC_ORIGIN = PUBLIC_ORIGIN || originOf(req.headers);
+  const live = liveMeetings();
+  res.json({
+    now: Date.now(), meetings: live,
+    totals: { meetings: live.length, people: live.reduce((a, m) => a + m.count, 0), waiting: live.reduce((a, m) => a + m.waiting, 0) },
+    rooms: rooms.size, devices: [...devices.values()].filter((d) => d.sockets.size).length,
+  });
+});
+// Hành động của quản trị lên một cuộc họp đang diễn ra
+app.post('/api/admin/meeting/:id/:action', adminOnly, (req, res) => {
+  const r = rooms.get(String(req.params.id));
+  if (!r || !r.meeting) return res.status(404).json({ error: 'Phòng không còn họp' });
+  const R = rt(r.id);
+  switch (req.params.action) {
+    case 'extend': { const min = num(req.body?.min, 1, 600); return res.json({ ok: true, endsAt: extendMeeting(r, min) }); }
+    case 'setLimit': { const min = num(req.body?.min, 0, 600); r.limitMin = min; r.meeting.limitMin = min; r.meeting.endsAt = min > 0 ? r.meeting.startedAt + min * 60e3 : 0; saveRoom(r); armMeetingClock(r); io.to(r.id).emit('meeting-clock', { endsAt: r.meeting.endsAt }); return res.json({ ok: true, endsAt: r.meeting.endsAt }); }
+    case 'lock': r.settings.locked = !!req.body?.on; saveRoom(r); io.to(r.id).emit('room', { ...publicRoom(r), by: 'PolyMeet', changed: ['locked'] }); return res.json({ ok: true, locked: r.settings.locked });
+    case 'end':
+      io.to(r.id).emit('meeting-ended', { by: 'PolyMeet' }); endMeeting(r);
+      setTimeout(() => { for (const u of [...R.users.values()]) io.sockets.sockets.get(u.id)?.disconnect(true); }, 1200);
+      return res.json({ ok: true });
+    default: return res.status(400).json({ error: 'Hành động không hợp lệ' });
+  }
+});
+
+// ---------- Cài đặt quản trị ----------
+app.get('/api/admin/settings', adminOnly, (_req, res) => res.json({ ...adminSettings(), mail: !!minutes.mailProvider(), adminEmailEnv: process.env.ADMIN_EMAIL || '' }));
+app.post('/api/admin/settings', adminOnly, async (req, res) => {
+  const cur = adminSettings();
+  const b = req.body || {};
+  const s = {
+    durationMin: num(b.durationMin, 0, 1440), warnMin: num(b.warnMin, 1, 120),
+    notifyEmail: minutes.EMAIL_RE.test(String(b.notifyEmail || '').trim()) ? String(b.notifyEmail).trim() : '',
+    notify: { start: !!b.notify?.start, end: !!b.notify?.end, timeout: !!b.notify?.timeout, kick: !!b.notify?.kick, blocked: !!b.notify?.blocked },
+    maxPerRoom: num(b.maxPerRoom, 0, 1000), maxRooms: num(b.maxRooms, 0, 1000),
+    invites: b.invites !== false, inviteDailyCap: num(b.inviteDailyCap, 0, 100000),
+    blocked: cur.blocked,
+  };
+  try { await db.set('settings', s); } catch (e) { return res.status(500).json({ error: String(e.message).slice(0, 160) }); }
+  res.json({ ...adminSettings(), mail: !!minutes.mailProvider() });
+});
+
+// ---------- Chặn & giới hạn ----------
+app.get('/api/admin/blocks', adminOnly, (_req, res) => res.json(adminSettings().blocked));
+app.post('/api/admin/blocks', adminOnly, async (req, res) => {
+  const s = adminSettings();
+  const type = ['name', 'ip', 'device'].includes(req.body?.type) ? req.body.type : null;
+  const value = clip(req.body?.value, 120).trim();
+  if (!type || !value) return res.status(400).json({ error: 'Chọn loại và nhập giá trị cần chặn' });
+  if (!s.blocked.some((x) => x.type === type && x.value.toLowerCase() === value.toLowerCase())) {
+    s.blocked.unshift({ type, value, note: clip(req.body?.note, 200), ts: Date.now() });
+    await db.set('settings', s);
+  }
+  res.json(adminSettings().blocked);
+});
+app.post('/api/admin/blocks/remove', adminOnly, async (req, res) => {
+  const s = adminSettings();
+  const { type, value } = req.body || {};
+  s.blocked = s.blocked.filter((x) => !(x.type === type && x.value === value));
+  await db.set('settings', s);
+  res.json(adminSettings().blocked);
+});
+
+// ---------- Thống kê ----------
+app.get('/api/admin/stats', adminOnly, (req, res) => {
+  const days = num(req.query.days, 1, 120) || 30;
+  const stored = db.get('usage', {}) || {};
+  const merged = {};
+  for (const [d, v] of Object.entries(stored)) merged[d] = { ...v };
+  for (const [d, v] of Object.entries(usage)) { merged[d] = { ...(merged[d] || {}) }; for (const [k, n] of Object.entries(v)) merged[d][k] = (merged[d][k] || 0) + n; }
+  const keys = Object.keys(merged).sort().slice(-days);
+  const series = keys.map((d) => ({ date: d, meetings: merged[d].meetings || 0, minutes: merged[d].minutesDone || 0, mail: merged[d].mail || 0, archived: merged[d].archived || 0 }));
+  const sum = series.reduce((a, x) => ({ meetings: a.meetings + x.meetings, minutes: a.minutes + x.minutes, mail: a.mail + x.mail, archived: a.archived + x.archived }), { meetings: 0, minutes: 0, mail: 0, archived: 0 });
+  res.json({ series, sum, live: liveMeetings().length });
+});
+
 // ---------- Lịch sử cuộc họp (quản trị) ----------
 app.get('/admin/history', localOnly, (_req, res) => res.sendFile(path.join(__dirname, 'admin', 'history.html')));
-app.get('/api/admin/history', localOnly, (req, res) => {
+app.get('/api/admin/history', localOnly, async (req, res) => {
   const q = String(req.query.q || '').trim().toLowerCase();
-  const from = req.query.from ? Date.parse(req.query.from) : 0;
-  const to = req.query.to ? Date.parse(req.query.to) + 864e5 : Infinity;
-  const out = [];
-  for (const f of fs.readdirSync(HISTORY_DIR)) {
-    if (!f.endsWith('.json')) continue;
-    const a = readArchive(f.slice(0, -5)); if (!a) continue;
-    if (a.startedAt < from || a.startedAt > to) continue;
-    const names = Object.values(a.participants || {}).map((p) => p.name);
-    let hits = [];
-    if (q) {
-      const head = `${a.title} ${a.roomId} ${names.join(' ')}`.toLowerCase().includes(q);
-      for (const m of a.messages) {
+  const from = req.query.from ? Date.parse(req.query.from) : null;
+  const to = req.query.to ? Date.parse(req.query.to) + 864e5 : null;
+  let rows;
+  try { rows = await db.archList({ q, from, to }); } catch (e) { return res.status(502).json({ error: String(e.message).slice(0, 200) }); }
+  const out = rows.map(({ meta, data: a }) => {
+    const hits = [];
+    if (q && a) {
+      for (const m of a.messages || []) {
         const txt = [m.text, m.file?.name, ...Object.values(m.translations || {})].filter(Boolean).join(' ');
         if (txt.toLowerCase().includes(q)) hits.push({ ts: m.ts, name: m.name, text: clip(m.text || m.file?.name, 200), dm: !!m.dm });
       }
-      for (const s of a.speech || []) if (s.text.toLowerCase().includes(q)) hits.push({ ts: s.ts, name: s.name, text: clip(s.text, 200), voice: true });
-      if (!head && !hits.length) continue;
+      for (const sp of a.speech || []) if (String(sp.text).toLowerCase().includes(q)) hits.push({ ts: sp.ts, name: sp.name, text: clip(sp.text, 200), voice: true });
     }
-    out.push({
-      id: a.id, roomId: a.roomId, title: a.title, startedAt: a.startedAt, endedAt: a.endedAt, tz: a.tz, participants: names,
-      messages: a.messages.filter((m) => m.type !== 'system').length, speech: (a.speech || []).length,
-      summary: Object.values(a.minutes || {}).find((x) => x.ai)?.data?.summary || '', hits: hits.slice(0, 8), hitCount: hits.length,
-    });
-  }
-  out.sort((x, y) => y.startedAt - x.startedAt);
-  res.json(out.slice(0, 500));
+    return { ...meta, participants: (meta.participants || []).map((p) => (typeof p === 'string' ? p : p.name)), hits: hits.slice(0, 8), hitCount: hits.length };
+  });
+  res.json(out);
 });
-app.get('/api/admin/history/:id', localOnly, (req, res) => {
-  const a = readArchive(req.params.id);
+app.post('/api/admin/history/delete', localOnly, async (req, res) => {
+  const ids = (Array.isArray(req.body?.ids) ? req.body.ids : []).map(String).filter((x) => /^[\w-]{4,40}$/.test(x)).slice(0, 500);
+  if (!ids.length) return res.status(400).json({ error: 'Chưa chọn cuộc họp nào' });
+  try { res.json({ ok: true, deleted: await db.archDel(ids) }); } catch (e) { res.status(502).json({ error: String(e.message).slice(0, 200) }); }
+});
+app.get('/api/admin/history/:id', localOnly, async (req, res) => {
+  const a = await readArchive(req.params.id);
   if (!a) return res.status(404).json({ error: 'notfound' });
   res.json(a);
 });
 app.get('/api/admin/history/:id/docx', localOnly, async (req, res) => {
-  const a = readArchive(req.params.id);
+  const a = await readArchive(req.params.id);
   if (!a) return res.status(404).end();
   try {
     const lang = LANG_OK(req.query.lang);
@@ -397,8 +622,8 @@ app.get('/api/admin/history/:id/docx', localOnly, async (req, res) => {
     res.send(buf);
   } catch (e) { res.status(500).json({ error: e.code || String(e.message).slice(0, 200) }); }
 });
-app.get('/api/admin/history/:id/txt', localOnly, (req, res) => {
-  const a = readArchive(req.params.id);
+app.get('/api/admin/history/:id/txt', localOnly, async (req, res) => {
+  const a = await readArchive(req.params.id);
   if (!a) return res.status(404).end();
   res.set('Content-Disposition', `attachment; filename="chat-${a.id}.txt"`);
   res.type('text/plain; charset=utf-8').send(minutes.transcriptText(a));
@@ -418,8 +643,13 @@ const endTimers = new Map();
 const mkeyFor = (meetingId, uid) => hmac(`mk:${meetingId}:${uid}`).slice(0, 24);
 function meetingJoin(r, u, tz) {
   clearTimeout(endTimers.get(r.id)); endTimers.delete(r.id);
-  if (!r.meeting) r.meeting = { id: `${new Date().toISOString().slice(0, 10)}-${rid(4)}`, startedAt: Date.now(), tz: minutes.validTz(String(tz || '')), participants: {}, speech: [], subscribers: [], minutes: {} };
+  const fresh = !r.meeting;
+  if (fresh) {
+    const lim = Number.isFinite(r.limitMin) ? r.limitMin : adminSettings().durationMin;
+    r.meeting = { id: `${new Date().toISOString().slice(0, 10)}-${rid(4)}`, startedAt: Date.now(), tz: minutes.validTz(String(tz || '')), participants: {}, speech: [], subscribers: [], minutes: {}, limitMin: lim, endsAt: lim > 0 ? Date.now() + lim * 60e3 : 0 };
+  }
   const m = r.meeting;
+  if (fresh) { armMeetingClock(r); onMeetingStart(r, m); }
   const p = m.participants[u.uid];
   m.participants[u.uid] = { name: u.name, lang: u.lang, role: u.role === 'host' ? 'host' : (p?.role === 'cohost' ? 'cohost' : u.role), firstTs: p?.firstTs || Date.now() };
   if (u.role === 'host' && tz) m.tz = minutes.validTz(String(tz));
@@ -451,7 +681,7 @@ async function minutesFor(key, m, messages, title, lang, force) {
   const jk = `${key}:${lang}`;
   if (!genJobs.has(jk)) {
     genJobs.set(jk, minutes.generate({ session: m, messages, title, lang })
-      .then((res) => { m.minutes[lang] = { ...res, ai: true }; return m.minutes[lang]; })
+      .then((res) => { m.minutes[lang] = { ...res, ai: true }; bump('minutesDone'); return m.minutes[lang]; })
       // AI lỗi (khóa sai, hết hạn mức...) -> vẫn trả bản liệt kê để không mất biên bản
       .catch((e) => { if (e.code === 'empty') throw e; console.log(`Biên bản AI lỗi: ${String(e.message).slice(0, 160)}`); return { ...plainMinutes(m, messages, lang), aiError: true }; })
       .finally(() => genJobs.delete(jk)));
@@ -465,9 +695,8 @@ async function liveMinutes(r, lang, force) {
   saveRoom(r);
   return { minutes: res, meta: meetingMeta(r, m) };
 }
-const archivePath = (id) => path.join(HISTORY_DIR, `${String(id).replace(/[^\w-]/g, '')}.json`);
-const readArchive = (id) => { try { return JSON.parse(fs.readFileSync(archivePath(id), 'utf8')); } catch { return null; } };
-const writeArchive = (a) => fs.writeFileSync(archivePath(a.id), JSON.stringify(a));
+const readArchive = (id) => db.archGet(id).catch((e) => { console.log(`Đọc lịch sử lỗi: ${String(e.message).slice(0, 160)}`); return null; });
+const writeArchive = (a) => db.archPut(a).catch((e) => console.log(`Lưu lịch sử lỗi: ${String(e.message).slice(0, 160)}`));
 const docName = (a, lang) => `${lang === 'vi' ? 'Bien-ban' : 'Minutes'}-${(a.title || a.roomId).normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/đ/g, 'd').replace(/Đ/g, 'D').replace(/[^\w-]+/g, '-').slice(0, 40)}-${a.id.slice(0, 10)}.docx`;
 async function mailMinutes(a, to, lang) {
   const mn = await minutesFor(a.id, a, a.messages, a.title, lang, true);
@@ -489,15 +718,15 @@ function endMeeting(r) {
     for (const s of m.subscribers) console.log(`Phiên ${m.id} không có nội dung -> không gửi biên bản cho ${s.email.replace(/^(.).*@/, '$1***@')}`);
     return;
   }
-  writeArchive(a);
+  writeArchive(a); bump('archived'); clearClock(r.id);
   console.log(`Đã lưu lịch sử phiên họp ${a.id} (${messages.length} tin, ${m.speech.length} câu nói)`);
   (async () => {
     for (const s of a.subscribers) {
       try { await mailMinutes(a, s.email, s.lang); s.sent = Date.now(); }
       catch (e) { s.error = String(e.message).slice(0, 200); console.log(`Gửi biên bản lỗi: ${s.error}`); }
     }
-    const admin = process.env.ADMIN_EMAIL;
-    if (admin && minutes.EMAIL_RE.test(admin) && minutes.mailProvider()) {
+    const admin = notifyTo();
+    if (admin && adminSettings().notify.end && minutes.mailProvider()) {
       try {
         const lang = process.env.ADMIN_LANG || 'vi';
         const mn = await minutesFor(a.id, a, a.messages, a.title, lang, false);
@@ -511,11 +740,83 @@ function endMeeting(r) {
             { filename: `chat-${a.id}.json`, content: Buffer.from(JSON.stringify(a), 'utf8') },
           ],
         });
-        a.adminMailed = Date.now();
+        a.adminMailed = Date.now(); bump('mail');
       } catch (e) { console.log(`Gửi lưu trữ cho admin lỗi: ${String(e.message).slice(0, 200)}`); }
     }
     writeArchive(a);
   })();
+}
+
+// ---- Đồng hồ cuộc họp: cảnh báo sắp hết giờ, tự kết thúc nếu không gia hạn ----
+const clockTimers = new Map(); // roomId -> [timeout...]
+function clearClock(id) { for (const t of clockTimers.get(id) || []) clearTimeout(t); clockTimers.delete(id); }
+function armMeetingClock(r) {
+  clearClock(r.id);
+  const m = r.meeting; if (!m || !m.endsAt) return;
+  const warnMs = Math.max(1, adminSettings().warnMin) * 60e3;
+  const now = Date.now(), timers = [];
+  const at = (when, fn) => { if (when > now) timers.push(setTimeout(fn, when - now)); };
+  const emitClock = (leftSec, final) => io.to(r.id).emit('meeting-clock', { endsAt: m.endsAt, leftSec, warn: true, final: !!final });
+  at(m.endsAt - warnMs, () => emitClock(Math.round((m.endsAt - Date.now()) / 1000)));
+  at(m.endsAt - 60e3, () => emitClock(60));
+  at(m.endsAt, () => {
+    if (!r.meeting || r.meeting.id !== m.id) return;
+    if (adminSettings().notify.timeout) notifyMeetingEvent('timeout', r, m);
+    io.to(r.id).emit('meeting-ended', { by: 'PolyMeet', reason: 'timeout' });
+    endMeeting(r);
+    setTimeout(() => { for (const u of [...rt(r.id).users.values()]) io.sockets.sockets.get(u.id)?.disconnect(true); }, 1500);
+  });
+  clockTimers.set(r.id, timers);
+}
+/** Gia hạn thêm `addMin` phút cho cuộc họp (chủ phòng hoặc quản trị). */
+function extendMeeting(r, addMin) {
+  const m = r.meeting; if (!m) return 0;
+  const base = m.endsAt && m.endsAt > Date.now() ? m.endsAt : Date.now();
+  m.endsAt = base + Math.max(1, Math.min(600, addMin)) * 60e3;
+  m.limitMin = Math.round((m.endsAt - m.startedAt) / 60e3);
+  saveRoom(r); armMeetingClock(r);
+  io.to(r.id).emit('meeting-clock', { endsAt: m.endsAt, extended: addMin });
+  return m.endsAt;
+}
+
+// ---- Thông báo quản trị khi cuộc họp bắt đầu / sự kiện ----
+function meetingLink(r) { return `${PUBLIC_ORIGIN || `http://localhost:${PORT}`}/r/${r.id}`; }
+function onMeetingStart(r, m) {
+  bump('meetings');
+  if (!adminSettings().notify.start) return;
+  const when = new Date(m.startedAt).toLocaleString('vi-VN', { timeZone: m.tz || 'Asia/Ho_Chi_Minh' });
+  const lim = m.limitMin > 0 ? `${m.limitMin} phút` : 'không giới hạn';
+  notifyAdmin('start', `Cuộc họp mới: ${r.title || r.id}`,
+    `<h3>Có cuộc họp vừa bắt đầu</h3><table cellpadding="6" style="border-collapse:collapse">
+     <tr><td><b>Phòng</b></td><td>${esc(r.title || '(chưa đặt tên)')} — <code>${esc(r.id)}</code></td></tr>
+     <tr><td><b>Bắt đầu</b></td><td>${esc(when)}</td></tr>
+     <tr><td><b>Giới hạn</b></td><td>${esc(lim)}</td></tr>
+     <tr><td><b>Mở phòng</b></td><td><a href="${esc(meetingLink(r))}">${esc(meetingLink(r))}</a></td></tr>
+     </table><p style="color:#888;font-size:12px">Tắt thông báo này trong /admin → Thông báo.</p>`);
+}
+function notifyMeetingEvent(kind, r, m, extra = '') {
+  const label = { timeout: 'Hết giờ cuộc họp', kick: 'Mời rời khỏi phòng', blocked: 'Chặn người tham gia' }[kind] || kind;
+  notifyAdmin(kind, `${label}: ${r.title || r.id}`,
+    `<h3>${esc(label)}</h3><p>Phòng <b>${esc(r.title || r.id)}</b> (<code>${esc(r.id)}</code>).</p>${extra}`);
+}
+
+// ---- Dữ liệu các cuộc họp đang diễn ra (bảng điều khiển) ----
+function liveMeetings() {
+  const out = [];
+  for (const r of rooms.values()) {
+    const m = r.meeting; if (!m) continue;
+    const R = rt(r.id);
+    const users = [...R.users.values()];
+    out.push({
+      id: r.id, title: r.title || '', startedAt: m.startedAt, endsAt: m.endsAt || 0, limitMin: m.limitMin || 0,
+      count: users.length, inCall: users.filter((u) => u.inCall).length, waiting: R.waiting.size,
+      locked: !!r.settings.locked, lobby: !!r.settings.lobby,
+      people: users.map((u) => ({ name: u.name, lang: u.lang, role: u.role, mic: !!u.mic, cam: !!u.cam, screen: !!u.screen, inCall: !!u.inCall, hand: !!u.hand })),
+      messages: r.messages.filter((x) => x.ts >= m.startedAt && x.type !== 'system').length,
+      observers: R.observers.size,
+    });
+  }
+  return out.sort((a, b) => a.startedAt - b.startedAt);
 }
 
 // =================== Realtime ===================
@@ -564,6 +865,30 @@ io.on('connection', (socket) => {
     devices.set(did, d);
   });
 
+  // ---- Theo dõi ngầm (quản trị): chỉ đọc chat/phụ đề/danh sách, không hiện với người trong phòng ----
+  let observing = null;
+  const canObserve = () => adminCookieOk(socket.handshake.headers) || ['127.0.0.1', '::1', '::ffff:127.0.0.1'].includes(socket.handshake.address || '');
+  socket.on('admin-observe', ({ room: id } = {}, ack) => {
+    if (typeof ack !== 'function') return;
+    if (!canObserve()) return ack({ error: 'forbidden' });
+    const r = rooms.get(String(id));
+    if (!r) return ack({ error: 'notfound' });
+    const R = rt(r.id);
+    if (observing && observing !== r.id) { socket.leave(observing); rt(observing).observers.delete(socket.id); }
+    observing = r.id;
+    R.observers.add(socket.id);
+    socket.join(r.id); // nhận mọi sự kiện io.to(room) nhưng KHÔNG nằm trong R.users -> vô hình với người khác
+    const m = r.meeting;
+    ack({
+      ok: true, room: publicRoom(r),
+      users: [...R.users.values()].map(strip),
+      waiting: [...R.waiting.values()].map(({ id: wid, name, lang, ts }) => ({ id: wid, name, lang, ts })),
+      messages: r.messages.filter((x) => !x.dm).slice(-300),
+      meeting: m ? { id: m.id, startedAt: m.startedAt, endsAt: m.endsAt || 0, limitMin: m.limitMin || 0 } : null,
+    });
+  });
+  socket.on('admin-observe-stop', () => { if (observing) { socket.leave(observing); rt(observing).observers.delete(socket.id); observing = null; } });
+
   socket.on('join', ({ room: id, name, lang, hostKey, guestToken, voice, tz } = {}, ack) => {
     if (typeof ack !== 'function') return;
     if (me) return ack({ error: 'already' });
@@ -574,6 +899,20 @@ io.on('connection', (socket) => {
     lang = validLang(lang);
     const did = socket.data.did || null;
     if (did) { const d = devices.get(did); if (d) d.name = name; }
+    // Chặn theo tên / thiết bị / IP (quản trị)
+    const ipAddr = clientIp(socket.handshake.headers, socket.handshake.address);
+    const isHost0 = hostKey && sha(hostKey) === r.hostKeyHash;
+    if (!isHost0) {
+      const bl = adminSettings().blocked;
+      const hit = bl.find((x) => (x.type === 'name' && x.value.toLowerCase() === name.toLowerCase()) || (x.type === 'device' && did && x.value === did) || (x.type === 'ip' && ipAddr && x.value === ipAddr));
+      if (hit) {
+        if (adminSettings().notify.blocked) notifyAdmin('blocked', `Chặn người vào phòng ${r.title || r.id}`, `<p>Một người bị chặn đã cố vào phòng <b>${esc(r.title || r.id)}</b> (<code>${esc(r.id)}</code>).</p><p>Tên: <b>${esc(name)}</b> · Quy tắc chặn: ${esc(hit.type)} = <code>${esc(hit.value)}</code></p>`);
+        return ack({ error: 'banned' });
+      }
+      // Giới hạn số người mỗi phòng
+      const cap = adminSettings().maxPerRoom;
+      if (cap > 0 && R.users.size >= cap) return ack({ error: 'full' });
+    }
 
     let role = null, token = null, rejoin = false;
     if (hostKey && sha(hostKey) === r.hostKeyHash) role = 'host';
@@ -628,7 +967,7 @@ io.on('connection', (socket) => {
       users: [...R.users.values()].map(strip),
       messages: msgs, annotations: ann,
       room: publicRoom(r),
-      meeting: { id: ms.id, startedAt: ms.startedAt, mkey: mkeyFor(ms.id, uid), minutes: !!minutes.available(), mail: !!minutes.mailProvider() },
+      meeting: { id: ms.id, startedAt: ms.startedAt, endsAt: ms.endsAt || 0, limitMin: ms.limitMin || 0, mkey: mkeyFor(ms.id, uid), minutes: !!minutes.available(), mail: !!minutes.mailProvider() },
       lobby: isMod(me) ? [...R.waiting.values()].map(({ id: wid, name: n, lang: l, ts, rejoin: rj }) => ({ id: wid, name: n, lang: l, ts, rejoin: rj })) : [],
     });
   });
@@ -708,6 +1047,7 @@ io.on('connection', (socket) => {
         if (tu.token) { room.banned.push(tu.token); delete room.admitted[tu.token]; saveRoom(room); }
         finish(tu.id, 'kicked');
         io.to(roomId).emit('note', { kind: 'kicked', name: tu.name, by: me.name });
+        if (adminSettings().notify.kick) notifyMeetingEvent('kick', room, room.meeting || { startedAt: Date.now() }, `<p><b>${esc(tu.name)}</b> bị <b>${esc(me.name)}</b> mời rời khỏi phòng.</p>`);
         break;
       case 'mute': { // value = true: khoá mic, người đó không tự bật lại được
         if (!tu || protectedFrom(tu) && tu.id !== me.id) return;
@@ -752,6 +1092,14 @@ io.on('connection', (socket) => {
         break;
       case 'endCall':
         for (const u of R.users.values()) if (u.inCall) force(u.id, { leaveCall: true });
+        break;
+      case 'extend': // chủ phòng gia hạn thời lượng họp
+        if (!isMod(me) || !room.meeting) return;
+        extendMeeting(room, num(value, 1, 600) || 15);
+        break;
+      case 'setLimit':
+        if (me.role !== 'host' || !room.meeting) return;
+        { const min = num(value, 0, 600); room.limitMin = min; room.meeting.limitMin = min; room.meeting.endsAt = min > 0 ? room.meeting.startedAt + min * 60e3 : 0; saveRoom(room); armMeetingClock(room); io.to(roomId).emit('meeting-clock', { endsAt: room.meeting.endsAt }); }
         break;
       default:
     }
@@ -1015,6 +1363,7 @@ io.on('connection', (socket) => {
 
   socket.on('disconnect', () => {
     leaveWaiting();
+    if (observing) { rt(observing).observers.delete(socket.id); observing = null; }
     if (socket.data.session) tokens.delete(socket.data.session);
     const d = socket.data.did && devices.get(socket.data.did);
     if (d) { d.sockets.delete(socket.id); if (!d.sockets.size) devices.delete(socket.data.did); }
@@ -1039,9 +1388,18 @@ io.on('connection', (socket) => {
   }
 });
 
-server.listen(PORT, () => {
+(async () => {
+  const mode = await db.init({ dataDir: DATA_DIR, historyDir: HISTORY_DIR, serverSecret: hmac('db') });
+  // khóa API đã nhập ở trang quản trị (lưu mã hoá) -> nạp lại sau khi máy chủ khởi động lại
+  const saved = db.get('keys') ? openKeys(db.get('keys')) : {};
+  for (const [k, v] of Object.entries(saved)) if (KEY_NAMES.includes(k) && v) process.env[k] = v;
+  if (Object.keys(saved).length) { reloadKeys(); tts.reload(); }
+  console.log(`Lưu trữ quản trị: ${mode === 'supabase' ? 'Supabase (bền vững)' : 'ổ đĩa'}${Object.keys(saved).length ? ` · nạp ${Object.keys(saved).length} khóa đã lưu` : ''}`);
+  server.listen(PORT, onListen);
+})();
+function onListen() {
   console.log(`PolyMeet: http://localhost:${PORT}`);
   console.log(`Dịch nhanh: ${providers.fast} · Dịch chất lượng: ${providers.quality} · Giọng đọc AI: ${tts.provider || 'giọng trình duyệt'}`);
   // dịch sẵn giao diện mọi ngôn ngữ chỉ khi có khóa dịch trả phí (không tiêu hạn mức miễn phí)
   if (providers.paid && process.env.I18N_PREWARM !== '0') setTimeout(prewarmI18n, 3000);
-});
+}

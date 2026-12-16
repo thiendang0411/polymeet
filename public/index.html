@@ -9,7 +9,7 @@
   <link rel="icon" id="favicon" href="data:," />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;500;600;700&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="/style.css?v=6" />
+  <link rel="stylesheet" href="/style.css?v=7" />
 </head>
 <body>
   <div class="bg" aria-hidden="true"><span class="blob b1"></span><span class="blob b2"></span><span class="blob b3"></span></div>
@@ -110,7 +110,15 @@
       <div class="glass card room-card">
         <input id="roomTitle" class="room-title" maxlength="60" data-tp="room.titlePh" />
         <div class="room-code mono" id="roomCode"></div>
+        <div id="clockCard" class="clock-card hidden">
+          <span id="clockMain"><span data-i="clock"></span><b id="clockTime">—</b></span>
+          <div id="clockExtend" class="clock-extend hidden">
+            <button class="btn sm" data-ext="15">+15′</button>
+            <button class="btn sm" data-ext="30">+30′</button>
+          </div>
+        </div>
         <button id="btnInvite" class="btn accent block"><span data-i="userPlus"></span><span data-t="room.invite"></span></button>
+        <button id="btnSchedule" class="btn sm block only-host"><span data-i="mail"></span><span data-t="schedule.btn"></span></button>
         <button id="btnNewMeeting" class="btn sm block"><span data-i="plus"></span><span data-t="room.newMeeting"></span></button>
       </div>
 
@@ -152,6 +160,7 @@
         <div id="spotBanner" class="present-banner spot hidden"><span data-i="pin"></span><span id="spotText"></span></div>
         <span class="stage-title" id="stageTitle"></span>
         <span id="stageCount" class="pill"></span>
+        <span id="clockPill" class="pill clock hidden"></span>
       </div>
       <div id="grid" class="grid"></div>
       <div id="subtitles" class="subtitles"></div>
@@ -326,6 +335,6 @@
 
   <script src="/socket.io/socket.io.js"></script>
   <script src="/ann.js?v=3"></script>
-  <script src="/app.js?v=6"></script>
+  <script src="/app.js?v=7"></script>
 </body>
 </html>
