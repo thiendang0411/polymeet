@@ -40,6 +40,7 @@
 <div class="bg"><span class="blob b1"></span><span class="blob b2"></span><span class="blob b3"></span></div>
 <div class="admin-wrap">
   <form class="admin glass" id="f" autocomplete="off">
+    <p style="margin:0 0 10px;font-size:14px"><a href="/admin">← Bảng điều khiển</a> · <a href="/admin/history">Lịch sử</a></p>
     <h1>Khóa API</h1>
     <p class="lead">Dán khóa vào ô tương ứng rồi bấm <b>Lưu khóa</b>. Khóa được lưu vào file <code>.env</code> trên máy này và áp dụng ngay, không cần khởi động lại. Ô để trống = giữ nguyên khóa cũ.</p>
     <p class="lead" id="eph" hidden style="background:#fff4e0;border:1px solid #f5b44a;border-radius:10px;padding:10px 12px;color:#7a4a00"><b>Đang chạy trên Render:</b> khóa nhập ở trang này sẽ <b>mất</b> khi máy chủ khởi động lại hoặc triển khai bản mới. Hãy đặt khóa trong <b>Render → dịch vụ polymeet → Environment</b> để giữ lâu dài.</p>
@@ -60,7 +61,7 @@
     <div class="actions">
       <button class="btn accent" type="submit">Lưu khóa</button>
       <button class="btn" type="button" id="test">Thử khóa & đo tốc độ</button>
-      <a class="btn" href="/admin/dashboard">Bảng điều khiển</a>
+      <a class="btn" href="/admin">Bảng điều khiển</a>
       <a class="btn" href="/admin/history">Lịch sử cuộc họp</a>
       <a class="btn" href="/">Về PolyMeet</a>
       <button class="btn" type="button" id="logout">Đăng xuất</button>

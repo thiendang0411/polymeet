@@ -6,7 +6,7 @@ let toastT;
 function toast(msg) { const el = $('#toast'); el.textContent = msg; el.classList.add('on'); clearTimeout(toastT); toastT = setTimeout(() => el.classList.remove('on'), 2200); }
 async function api(path, opts) {
   const r = await fetch(path, opts);
-  if (r.status === 401 || r.status === 403) { const j = await r.json().catch(() => ({})); if (j.error === 'mustChange') { location.href = '/admin/login?change=1'; return null; } location.href = '/admin/login?next=' + encodeURIComponent('/admin/dashboard'); return null; }
+  if (r.status === 401 || r.status === 403) { const j = await r.json().catch(() => ({})); if (j.error === 'mustChange') { location.href = '/admin/login?change=1'; return null; } location.href = '/admin/login?next=' + encodeURIComponent('/admin'); return null; }
   return r;
 }
 async function jget(p) { const r = await api(p); return r ? r.json() : null; }

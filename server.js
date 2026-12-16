@@ -399,7 +399,8 @@ function writeEnv(updates) {
   }
   fs.writeFileSync(ENV_FILE, lines.join('\n').replace(/\n*$/, '\n'), { mode: 0o600 });
 }
-app.get('/admin', localOnly, (_req, res) => res.sendFile(path.join(__dirname, 'admin', 'index.html')));
+app.get('/admin', localOnly, (_req, res) => res.sendFile(path.join(__dirname, 'admin', 'dashboard.html')));
+app.get('/admin/keys', localOnly, (_req, res) => res.sendFile(path.join(__dirname, 'admin', 'index.html')));
 app.get('/api/admin/gmail-script', localOnly, (_req, res) => res.type('text/plain').send(minutes.gmailScript(process.env.GMAIL_SCRIPT_SECRET)));
 app.post('/api/admin/test-mail', localOnly, async (req, res) => {
   const to = String(req.body?.to || process.env.ADMIN_EMAIL || '').trim();
