@@ -56,7 +56,7 @@ for (const f of fs.readdirSync(ROOMS_DIR)) {
 const saveTimers = new Map();
 function saveRoom(r) {
   clearTimeout(saveTimers.get(r.id));
-  saveTimers.set(r.id, setTimeout(() => fs.writeFile(path.join(ROOMS_DIR, `${r.id}.json`), JSON.stringify(r), () => {}), 800));
+  saveTimers.set(r.id, setTimeout(() => { if (rooms.get(r.id) === r) fs.writeFile(path.join(ROOMS_DIR, `${r.id}.json`), JSON.stringify(r), () => {}); }, 800)); // phòng đã xoá thì không ghi lại
 }
 // Mã phòng tự ký (HMAC) để link mời vẫn dùng được kể cả khi máy chủ khởi động lại và mất dữ liệu
 // (gói miễn phí): phòng được tạo lại từ chính mã phòng, chủ phòng vẫn giữ quyền nhờ khóa suy ra từ ROOM_SECRET.
@@ -399,8 +399,9 @@ function writeEnv(updates) {
   }
   fs.writeFileSync(ENV_FILE, lines.join('\n').replace(/\n*$/, '\n'), { mode: 0o600 });
 }
-app.get('/admin', localOnly, (_req, res) => res.sendFile(path.join(__dirname, 'admin', 'dashboard.html')));
-app.get('/admin/keys', localOnly, (_req, res) => res.sendFile(path.join(__dirname, 'admin', 'index.html')));
+app.get('/admin', localOnly, (_req, res) => res.sendFile(path.join(__dirname, 'admin', 'app.html')));
+// địa chỉ cũ -> mục tương ứng trong trang quản trị mới
+app.get('/admin/keys', localOnly, (_req, res) => res.redirect('/admin#/khoa-api'));
 app.get('/api/admin/gmail-script', localOnly, (_req, res) => res.type('text/plain').send(minutes.gmailScript(process.env.GMAIL_SCRIPT_SECRET)));
 app.post('/api/admin/test-mail', localOnly, async (req, res) => {
   const to = String(req.body?.to || process.env.ADMIN_EMAIL || '').trim();
@@ -503,7 +504,7 @@ app.post('/api/minutes/email', async (req, res) => {
 });
 
 // ---------- Bảng điều khiển & quản trị cuộc họp ----------
-app.get('/admin/dashboard', adminOnly, (_req, res) => res.sendFile(path.join(__dirname, 'admin', 'dashboard.html')));
+app.get('/admin/dashboard', adminOnly, (_req, res) => res.redirect('/admin#/tong-quan'));
 app.get('/api/admin/dashboard', adminOnly, (req, res) => {
   PUBLIC_ORIGIN = PUBLIC_ORIGIN || originOf(req.headers);
   const live = liveMeetings();
@@ -528,6 +529,152 @@ app.post('/api/admin/meeting/:id/:action', adminOnly, (req, res) => {
       return res.json({ ok: true });
     default: return res.status(400).json({ error: 'Hành động không hợp lệ' });
   }
+});
+
+// ---------- Quản lý từng phòng / cuộc họp ----------
+const ADMIN_ACTOR = { id: null, name: 'Quản trị viên', role: 'host', admin: true };
+function roomSummary(r) {
+  const R = rt(r.id), m = r.meeting, users = [...R.users.values()];
+  const lastMsg = r.messages.length ? r.messages[r.messages.length - 1].ts : 0;
+  return {
+    id: r.id, title: r.title || '', createdAt: r.createdAt || 0, live: !!m,
+    startedAt: m?.startedAt || 0, endsAt: m?.endsAt || 0, limitMin: m?.limitMin || 0,
+    count: users.length, inCall: users.filter((u) => u.inCall).length, waiting: R.waiting.size,
+    hostOnline: users.some((u) => u.role === 'host'), observers: R.observers.size,
+    locked: !!r.settings.locked, lobby: !!r.settings.lobby,
+    members: Object.keys(r.admitted || {}).length, banned: (r.banned || []).length,
+    messages: m ? r.messages.filter((x) => x.ts >= m.startedAt && x.type !== 'system').length : 0,
+    lastActive: Math.max(lastMsg, m?.startedAt || 0, r.createdAt || 0),
+  };
+}
+const adminRoom = (req, res) => {
+  const r = rooms.get(String(req.params.id));
+  if (!r) { res.status(404).json({ error: 'Không tìm thấy phòng' }); return null; }
+  r.settings = { ...DEFAULT_SETTINGS, ...r.settings };
+  return r;
+};
+app.get('/api/admin/rooms', adminOnly, (req, res) => {
+  PUBLIC_ORIGIN = PUBLIC_ORIGIN || originOf(req.headers);
+  const list = [...rooms.values()].map(roomSummary).sort((a, b) => (b.live - a.live) || (b.lastActive - a.lastActive));
+  const live = list.filter((x) => x.live);
+  const day = today();
+  res.json({
+    now: Date.now(), rooms: list,
+    totals: {
+      live: live.length, people: live.reduce((a, x) => a + x.count, 0), waiting: list.reduce((a, x) => a + x.waiting, 0),
+      rooms: list.length, devices: [...devices.values()].filter((d) => d.sockets.size).length,
+      today: ((db.get('usage', {}) || {})[day]?.meetings || 0) + (usage[day]?.meetings || 0),
+      endingSoon: live.filter((x) => x.endsAt && x.endsAt - Date.now() < adminSettings().warnMin * 60e3).length,
+    },
+    system: { warnMin: adminSettings().warnMin, storage: db.mode(), mail: minutes.mailProvider() || null, translate: providers, tts: tts.provider || null, minutes: !!minutes.available() },
+  });
+});
+app.post('/api/admin/rooms/create', adminOnly, (req, res) => {
+  const { id } = createRoom();
+  const r = rooms.get(id);
+  r.title = clip(req.body?.title, 60).trim(); saveRoom(r);
+  res.json({ ok: true, id });
+});
+app.get('/api/admin/room/:id', adminOnly, (req, res) => {
+  const r = adminRoom(req, res); if (!r) return;
+  PUBLIC_ORIGIN = PUBLIC_ORIGIN || originOf(req.headers);
+  const R = rt(r.id), m = r.meeting;
+  const msgs = (m ? r.messages.filter((x) => x.ts >= m.startedAt) : r.messages).slice(-300);
+  res.json({
+    now: Date.now(), summary: roomSummary(r), link: meetingLink(r), settings: r.settings, spotlight: r.spotlight || null,
+    users: [...R.users.values()].map((u) => ({
+      id: u.id, uid: u.uid, name: u.name, lang: u.lang, role: u.role, color: u.color, mic: !!u.mic, cam: !!u.cam, screen: !!u.screen,
+      hand: !!u.hand, inCall: !!u.inCall, micLocked: !!u.micLocked, joinedAt: u.joinedAt || 0, did: u.did || '', ip: u.ip || '',
+    })),
+    waiting: [...R.waiting.values()].map(({ id, name, lang, ts, rejoin, did, ip }) => ({ id, name, lang, ts, rejoin: !!rejoin, did: did || '', ip: ip || '' })),
+    meeting: m ? {
+      id: m.id, startedAt: m.startedAt, endsAt: m.endsAt || 0, limitMin: m.limitMin || 0, tz: m.tz,
+      participants: Object.values(m.participants || {}).map((p) => ({ name: p.name, lang: p.lang, role: p.role, firstTs: p.firstTs })),
+      speech: (m.speech || []).slice(-300), speechCount: (m.speech || []).length, subscribers: (m.subscribers || []).length,
+    } : null,
+    messages: msgs.map((x) => ({
+      id: x.id, type: x.type, kind: x.kind || null, ts: x.ts, name: x.name, color: x.color || null, lang: x.lang || null,
+      text: x.text || '', file: x.file ? { name: x.file.name, url: x.file.url, size: x.file.size } : null,
+      dm: !!x.dm, toName: x.toName || null, deleted: !!x.deleted, delBy: x.delBy || null,
+    })),
+    members: Object.values(r.admitted || {}).map((a) => ({ name: a.name, role: a.role || 'guest', left: !!a.left, leftAt: a.leftAt || 0 })),
+  });
+});
+const ADMIN_MOD_ACTIONS = new Set(['admit', 'deny', 'kick', 'mute', 'unlockMic', 'askUnmute', 'stopCam', 'stopScreen', 'lowerHand', 'lowerAll', 'removeFromCall', 'muteAll', 'spotlight', 'cohost', 'endCall']);
+app.post('/api/admin/room/:id/mod', adminOnly, (req, res) => {
+  const r = adminRoom(req, res); if (!r) return;
+  const { action, target = null, value = null } = req.body || {};
+  if (!ADMIN_MOD_ACTIONS.has(action)) return res.status(400).json({ error: 'Thao tác không hợp lệ' });
+  const ok = modAction(r, ADMIN_ACTOR, action, target, value);
+  if (!ok) return res.status(409).json({ error: 'Không thực hiện được (người này có thể đã rời phòng)' });
+  res.json({ ok: true });
+});
+app.post('/api/admin/room/:id/settings', adminOnly, (req, res) => {
+  const r = adminRoom(req, res); if (!r) return;
+  const b = req.body || {}, patch = {};
+  for (const k of ROOM_FLAGS) if (k in b) patch[k] = !!b[k];
+  if ('title' in b) patch.title = String(b.title || '');
+  if ('context' in b) patch.context = String(b.context || '');
+  if (!Object.keys(patch).length) return res.status(400).json({ error: 'Không có thay đổi' });
+  applyRoomSettings(r, ADMIN_ACTOR.name, patch);
+  res.json({ ok: true, settings: r.settings, title: r.title });
+});
+app.post('/api/admin/room/:id/announce', adminOnly, (req, res) => {
+  const r = adminRoom(req, res); if (!r) return;
+  const text = clip(req.body?.text, 500).trim();
+  if (!text) return res.status(400).json({ error: 'Nhập nội dung thông báo' });
+  io.to(r.id).emit('note', { kind: 'admin', text, by: ADMIN_ACTOR.name });
+  res.json({ ok: true, sent: rt(r.id).users.size });
+});
+app.post('/api/admin/room/:id/block', adminOnly, async (req, res) => {
+  const r = adminRoom(req, res); if (!r) return;
+  const R = rt(r.id), { target, type } = req.body || {};
+  const u = R.users.get(target) || R.waiting.get(target);
+  if (!u) return res.status(404).json({ error: 'Người này không còn trong phòng' });
+  if (!['name', 'device', 'ip'].includes(type)) return res.status(400).json({ error: 'Chọn cách chặn' });
+  const value = type === 'name' ? u.name : type === 'device' ? u.did : u.ip;
+  if (!value) return res.status(400).json({ error: type === 'device' ? 'Không có mã thiết bị của người này' : 'Không có địa chỉ IP của người này' });
+  const s = adminSettings();
+  if (!s.blocked.some((x) => x.type === type && x.value.toLowerCase() === String(value).toLowerCase())) {
+    s.blocked.unshift({ type, value: String(value), note: `${u.name} · phòng ${r.title || r.id}`, ts: Date.now() });
+    try { await db.set('settings', s); } catch (e) { return res.status(500).json({ error: String(e.message).slice(0, 160) }); }
+  }
+  if (R.users.has(target)) modAction(r, ADMIN_ACTOR, 'kick', target); else modAction(r, ADMIN_ACTOR, 'deny', target);
+  res.json({ ok: true });
+});
+app.post('/api/admin/room/:id/delete-msg', adminOnly, (req, res) => {
+  const r = adminRoom(req, res); if (!r) return;
+  const m = r.messages.find((x) => x.id === req.body?.id);
+  if (!m || m.type === 'system' || m.deleted) return res.status(404).json({ error: 'Không tìm thấy tin nhắn' });
+  Object.assign(m, { deleted: true, text: '', file: null, translations: {}, reactions: {}, mentions: [], delBy: ADMIN_ACTOR.name });
+  delete r.annotations?.[m.id];
+  const pi = r.pins.indexOf(m.id);
+  if (pi >= 0) { r.pins.splice(pi, 1); io.to(r.id).emit('pins', { pins: r.pins, by: ADMIN_ACTOR.name, pinned: false }); }
+  saveRoom(r);
+  emitFor(r.id, m, 'msg-deleted', { id: m.id, delBy: m.delBy });
+  res.json({ ok: true });
+});
+app.post('/api/admin/room/:id/unban', adminOnly, (req, res) => {
+  const r = adminRoom(req, res); if (!r) return;
+  const n = r.banned.length; r.banned = []; saveRoom(r);
+  res.json({ ok: true, cleared: n });
+});
+app.get('/api/admin/room/:id/host-link', adminOnly, (req, res) => {
+  const r = adminRoom(req, res); if (!r) return;
+  if (r.hostKeyHash !== sha(hostKeyFor(r.id))) return res.status(409).json({ error: 'Phòng này không hỗ trợ vào với quyền chủ phòng' });
+  res.json({ url: `${originOf(req.headers)}/r/${r.id}#host=${hostKeyFor(r.id)}` });
+});
+app.post('/api/admin/room/:id/delete', adminOnly, (req, res) => {
+  const r = adminRoom(req, res); if (!r) return;
+  const R = rt(r.id);
+  if (r.meeting) { io.to(r.id).emit('meeting-ended', { by: ADMIN_ACTOR.name }); endMeeting(r); }
+  clearClock(r.id);
+  for (const wid of R.waiting.keys()) io.to(wid).emit('denied', { by: ADMIN_ACTOR.name });
+  setTimeout(() => { for (const sid of [...R.users.keys(), ...R.waiting.keys()]) io.sockets.sockets.get(sid)?.disconnect(true); runtime.delete(r.id); }, 1500);
+  rooms.delete(r.id);
+  clearTimeout(saveTimers.get(r.id));
+  fs.unlink(path.join(ROOMS_DIR, `${r.id}.json`), () => {});
+  res.json({ ok: true });
 });
 
 // ---------- Cài đặt quản trị ----------
@@ -582,7 +729,7 @@ app.get('/api/admin/stats', adminOnly, (req, res) => {
 });
 
 // ---------- Lịch sử cuộc họp (quản trị) ----------
-app.get('/admin/history', localOnly, (_req, res) => res.sendFile(path.join(__dirname, 'admin', 'history.html')));
+app.get('/admin/history', localOnly, (_req, res) => res.redirect('/admin#/lich-su'));
 app.get('/api/admin/history', localOnly, async (req, res) => {
   const q = String(req.query.q || '').trim().toLowerCase();
   const from = req.query.from ? Date.parse(req.query.from) : null;
@@ -825,7 +972,7 @@ function liveMeetings() {
 // =================== Realtime ===================
 const isMod = (u) => u && (u.role === 'host' || u.role === 'cohost');
 const publicRoom = (r) => ({ title: r.title, settings: r.settings, pins: r.pins, spotlight: r.spotlight || null });
-const strip = (u) => { const { token, did, ...rest } = u; void token; void did; return rest; };
+const strip = (u) => { const { token, did, ip, ...rest } = u; void token; void did; void ip; return rest; };
 const DID_RE = /^[a-f0-9]{24}$/;
 const REJOIN_GRACE = 90e3; // tải lại trang / rớt mạng trong 90 giây: vào lại ngay; lâu hơn hoặc bấm Rời phòng: phải được duyệt
 const ANN_TOOLS = new Set(['pen', 'hl', 'line', 'arrow', 'rect', 'ellipse', 'text', 'pin']);
@@ -853,6 +1000,123 @@ function emitFor(roomId, m, ev, payload) {
 }
 const canSee = (m, u) => !m.dm || m.dm.includes(u.uid);
 const num = (v, lo, hi) => { const n = Number(v); return Number.isFinite(n) ? Math.min(hi, Math.max(lo, n)) : lo; };
+
+// ---- Quyền điều phối dùng chung cho chủ phòng/đồng chủ phòng (qua socket) và quản trị viên (qua trang quản trị) ----
+// actor = { id: socketId|null, name, role: 'host'|'cohost', admin?: true }
+const lobbyList = (R) => [...R.waiting.values()].map(({ id, name, lang, ts, rejoin }) => ({ id, name, lang, ts, rejoin }));
+function modAction(r, actor, action, target, value) {
+  const R = rt(r.id), roomId = r.id;
+  const tu = R.users.get(target);
+  const isHostActor = actor.role === 'host';
+  const force = (id, patch) => io.to(id).emit('force', { ...patch, by: actor.name });
+  const finish = (id, ev) => { io.to(id).emit(ev, { by: actor.name }); setTimeout(() => io.sockets.sockets.get(id)?.disconnect(true), 400); };
+  const protectedFrom = (u) => !u || (!actor.admin && (u.role === 'host' || (u.role === 'cohost' && !isHostActor)));
+  const setLock = (u, lock) => { u.micLocked = lock; if (lock) R.hostMuted.add(u.uid); else R.hostMuted.delete(u.uid); };
+  switch (action) {
+    case 'admit': case 'deny': {
+      const ids = target === '*' ? [...R.waiting.keys()] : [target];
+      let n = 0;
+      for (const wid of ids) {
+        const w = R.waiting.get(wid); if (!w) continue;
+        R.waiting.delete(wid); n++;
+        if (action === 'admit') {
+          const t = w.token && r.admitted[w.token] ? w.token : rid(12);
+          r.admitted[t] = { role: 'guest', ...r.admitted[t], name: w.name, did: w.did, left: false, leftAt: null };
+          saveRoom(r);
+          io.to(wid).emit('admitted', { token: t });
+        } else finish(wid, 'denied');
+      }
+      emitLobby(roomId);
+      return n > 0;
+    }
+    case 'kick':
+      if (protectedFrom(tu) || tu.id === actor.id) return false;
+      if (tu.token) { r.banned.push(tu.token); delete r.admitted[tu.token]; saveRoom(r); }
+      finish(tu.id, 'kicked');
+      io.to(roomId).emit('note', { kind: 'kicked', name: tu.name, by: actor.name });
+      if (adminSettings().notify.kick) notifyMeetingEvent('kick', r, r.meeting || { startedAt: Date.now() }, `<p><b>${esc(tu.name)}</b> bị <b>${esc(actor.name)}</b> mời rời khỏi phòng.</p>`);
+      return true;
+    case 'mute': { // value = true: khoá mic, người đó không tự bật lại được
+      if (!tu || (protectedFrom(tu) && tu.id !== actor.id)) return false;
+      const lock = !!value || !r.settings.allowUnmute;
+      if (lock) setLock(tu, true);
+      tu.mic = false; force(tu.id, { mic: false, locked: lock });
+      io.to(roomId).emit('user-updated', strip(tu));
+      return true;
+    }
+    case 'unlockMic': if (!tu) return false; setLock(tu, false); force(tu.id, { micUnlocked: true }); io.to(roomId).emit('user-updated', strip(tu)); return true;
+    case 'askUnmute': if (!tu || !tu.inCall || tu.mic) return false; setLock(tu, false); force(tu.id, { askUnmute: true }); io.to(roomId).emit('user-updated', strip(tu)); return true;
+    case 'stopCam': if (!tu) return false; force(tu.id, { cam: false }); return true;
+    case 'stopScreen': if (!tu) return false; force(tu.id, { screen: false }); return true;
+    case 'lowerHand': if (!tu) return false; force(tu.id, { hand: false }); return true;
+    case 'lowerAll': for (const u of R.users.values()) if (u.hand) force(u.id, { hand: false }); return true;
+    case 'removeFromCall': if (!tu || protectedFrom(tu) || !tu.inCall) return false; force(tu.id, { leaveCall: true }); return true;
+    case 'muteAll':
+      for (const u of R.users.values()) {
+        if (u.id === actor.id || (!actor.admin && isMod(u)) || u.role === 'host' || !u.inCall) continue;
+        const lock = !!value || !r.settings.allowUnmute;
+        if (lock) setLock(u, true);
+        u.mic = false; io.to(roomId).emit('user-updated', strip(u));
+        force(u.id, { mic: false, locked: lock });
+      }
+      return true;
+    case 'spotlight': // ghim người nói cho mọi người
+      r.spotlight = tu ? tu.uid : null; saveRoom(r);
+      io.to(roomId).emit('room', { ...publicRoom(r), by: actor.name, changed: ['spotlight'] });
+      return true;
+    case 'cohost':
+      if (!tu || tu.role === 'host' || !isHostActor) return false;
+      tu.role = value ? 'cohost' : 'guest';
+      if (tu.token && r.admitted[tu.token]) { r.admitted[tu.token].role = tu.role; saveRoom(r); }
+      io.to(roomId).emit('user-updated', strip(tu));
+      if (value) io.to(tu.id).emit('lobby', lobbyList(R));
+      return true;
+    case 'endMeeting': // kết thúc phiên họp cho mọi người -> mọi người được hỏi có muốn nhận biên bản qua email
+      if (!isHostActor) return false;
+      io.to(roomId).emit('meeting-ended', { by: actor.name });
+      endMeeting(r);
+      setTimeout(() => { for (const u of [...R.users.values()]) io.sockets.sockets.get(u.id)?.disconnect(true); }, 1500);
+      return true;
+    case 'endCall':
+      for (const u of R.users.values()) if (u.inCall) force(u.id, { leaveCall: true });
+      return true;
+    case 'extend': // gia hạn thời lượng họp
+      if (!r.meeting) return false;
+      extendMeeting(r, num(value, 1, 600) || 15);
+      return true;
+    case 'setLimit': {
+      if (!isHostActor || !r.meeting) return false;
+      const min = num(value, 0, 600);
+      r.limitMin = min; r.meeting.limitMin = min; r.meeting.endsAt = min > 0 ? r.meeting.startedAt + min * 60e3 : 0;
+      saveRoom(r); armMeetingClock(r); io.to(roomId).emit('meeting-clock', { endsAt: r.meeting.endsAt });
+      return true;
+    }
+    default: return false;
+  }
+}
+const ROOM_FLAGS = ['lobby', 'locked', 'allowUnmute', 'allowShare', 'allowChat', 'allowPrivate', 'allowAnnotate'];
+function applyRoomSettings(r, by, patch = {}) {
+  const s = r.settings, R = rt(r.id), roomId = r.id;
+  for (const k of ROOM_FLAGS) if (k in patch) s[k] = !!patch[k];
+  if ('context' in patch) s.context = clip(patch.context, 3000);
+  if ('title' in patch) r.title = clip(patch.title, 60).trim();
+  if ('allowUnmute' in patch && s.allowUnmute) {
+    for (const u of R.users.values()) if (u.micLocked) { u.micLocked = false; io.to(u.id).emit('force', { micUnlocked: true, by }); io.to(roomId).emit('user-updated', strip(u)); }
+    R.hostMuted.clear();
+  }
+  if (!s.lobby) {
+    for (const [wid, w] of [...R.waiting]) {
+      if (w.rejoin) continue; // người đã rời phòng vẫn phải được duyệt
+      R.waiting.delete(wid);
+      const t = rid(12); r.admitted[t] = { name: w.name, role: 'guest', did: w.did };
+      io.to(wid).emit('admitted', { token: t });
+    }
+  }
+  if (!s.allowShare) for (const u of R.users.values()) if (u.screen && !isMod(u)) io.to(u.id).emit('force', { screen: false, by });
+  saveRoom(r);
+  emitLobby(roomId);
+  io.to(roomId).emit('room', { ...publicRoom(r), by, changed: Object.keys(patch) });
+}
 
 io.on('connection', (socket) => {
   let roomId = null, me = null, room = null, waitingIn = null;
@@ -932,7 +1196,7 @@ io.on('connection', (socket) => {
       if (r.settings.lobby || rejoin) {
         leaveWaiting();
         waitingIn = id;
-        R.waiting.set(socket.id, { id: socket.id, name, lang, ts: Date.now(), rejoin, token: rejoin ? guestToken : null, did });
+        R.waiting.set(socket.id, { id: socket.id, name, lang, ts: Date.now(), rejoin, token: rejoin ? guestToken : null, did, ip: ipAddr });
         emitLobby(id);
         const modsOnline = [...R.users.values()].some(isMod);
         return ack({ waiting: true, rejoin, title: r.title, modsOnline });
@@ -955,7 +1219,7 @@ io.on('connection', (socket) => {
     me = {
       id: socket.id, uid, did, name, lang, role, token, voice: voice === 'm' ? 'm' : 'f',
       color: COLORS[parseInt(sha(uid).slice(0, 6), 16) % COLORS.length],
-      mic: false, cam: false, hand: false, screen: false, inCall: false, micLocked: R.hostMuted.has(uid), joinedAt: Date.now(),
+      mic: false, cam: false, hand: false, screen: false, inCall: false, micLocked: R.hostMuted.has(uid), joinedAt: Date.now(), ip: ipAddr,
     };
     R.users.set(socket.id, me);
     socket.join(roomId);
@@ -1021,117 +1285,8 @@ io.on('connection', (socket) => {
   });
 
   // ---------- Quyền chủ phòng / điều phối viên ----------
-  socket.on('mod', ({ action, target, value } = {}) => {
-    if (!isMod(me)) return;
-    const R = rt(roomId);
-    const tu = R.users.get(target);
-    const force = (id, patch) => io.to(id).emit('force', { ...patch, by: me.name });
-    const finish = (id, ev) => { io.to(id).emit(ev, { by: me.name }); setTimeout(() => io.sockets.sockets.get(id)?.disconnect(true), 400); };
-    const protectedFrom = (u) => !u || u.role === 'host' || (u.role === 'cohost' && me.role !== 'host');
-    const setLock = (u, lock) => { u.micLocked = lock; if (lock) R.hostMuted.add(u.uid); else R.hostMuted.delete(u.uid); };
-    switch (action) {
-      case 'admit': case 'deny': {
-        const ids = target === '*' ? [...R.waiting.keys()] : [target];
-        for (const wid of ids) {
-          const w = R.waiting.get(wid); if (!w) continue;
-          R.waiting.delete(wid);
-          if (action === 'admit') {
-            const t = w.token && room.admitted[w.token] ? w.token : rid(12);
-            room.admitted[t] = { role: 'guest', ...room.admitted[t], name: w.name, did: w.did, left: false, leftAt: null };
-            saveRoom(room);
-            io.to(wid).emit('admitted', { token: t });
-          } else finish(wid, 'denied');
-        }
-        emitLobby(roomId);
-        break;
-      }
-      case 'kick':
-        if (protectedFrom(tu) || tu.id === me.id) return;
-        if (tu.token) { room.banned.push(tu.token); delete room.admitted[tu.token]; saveRoom(room); }
-        finish(tu.id, 'kicked');
-        io.to(roomId).emit('note', { kind: 'kicked', name: tu.name, by: me.name });
-        if (adminSettings().notify.kick) notifyMeetingEvent('kick', room, room.meeting || { startedAt: Date.now() }, `<p><b>${esc(tu.name)}</b> bị <b>${esc(me.name)}</b> mời rời khỏi phòng.</p>`);
-        break;
-      case 'mute': { // value = true: khoá mic, người đó không tự bật lại được
-        if (!tu || protectedFrom(tu) && tu.id !== me.id) return;
-        const lock = !!value || !room.settings.allowUnmute;
-        if (lock) setLock(tu, true);
-        tu.mic = false; force(tu.id, { mic: false, locked: lock });
-        io.to(roomId).emit('user-updated', strip(tu));
-        break;
-      }
-      case 'unlockMic': if (tu) { setLock(tu, false); force(tu.id, { micUnlocked: true }); io.to(roomId).emit('user-updated', strip(tu)); } break;
-      case 'askUnmute': if (tu && tu.inCall && !tu.mic) { setLock(tu, false); force(tu.id, { askUnmute: true }); io.to(roomId).emit('user-updated', strip(tu)); } break;
-      case 'stopCam': if (tu) force(tu.id, { cam: false }); break;
-      case 'stopScreen': if (tu) force(tu.id, { screen: false }); break;
-      case 'lowerHand': if (tu) force(tu.id, { hand: false }); break;
-      case 'lowerAll': for (const u of R.users.values()) if (u.hand) force(u.id, { hand: false }); break;
-      case 'removeFromCall': if (tu && !protectedFrom(tu) && tu.inCall) force(tu.id, { leaveCall: true }); break;
-      case 'muteAll':
-        for (const u of R.users.values()) {
-          if (u.id === me.id || isMod(u) || !u.inCall) continue;
-          const lock = !!value || !room.settings.allowUnmute;
-          if (lock) setLock(u, true);
-          u.mic = false; io.to(roomId).emit('user-updated', strip(u));
-          force(u.id, { mic: false, locked: lock });
-        }
-        break;
-      case 'spotlight': // ghim người nói cho mọi người
-        room.spotlight = tu ? tu.uid : null; saveRoom(room);
-        io.to(roomId).emit('room', { ...publicRoom(room), by: me.name, changed: ['spotlight'] });
-        break;
-      case 'cohost':
-        if (!tu || tu.role === 'host' || me.role !== 'host') return;
-        tu.role = value ? 'cohost' : 'guest';
-        if (tu.token && room.admitted[tu.token]) { room.admitted[tu.token].role = tu.role; saveRoom(room); }
-        io.to(roomId).emit('user-updated', strip(tu));
-        if (value) io.to(tu.id).emit('lobby', [...R.waiting.values()].map(({ id: wid, name, lang, ts, rejoin }) => ({ id: wid, name, lang, ts, rejoin })));
-        break;
-      case 'endMeeting': // kết thúc phiên họp cho mọi người -> mọi người được hỏi có muốn nhận biên bản qua email
-        if (me.role !== 'host') return;
-        io.to(roomId).emit('meeting-ended', { by: me.name });
-        endMeeting(room);
-        setTimeout(() => { for (const u of [...R.users.values()]) io.sockets.sockets.get(u.id)?.disconnect(true); }, 1500);
-        break;
-      case 'endCall':
-        for (const u of R.users.values()) if (u.inCall) force(u.id, { leaveCall: true });
-        break;
-      case 'extend': // chủ phòng gia hạn thời lượng họp
-        if (!isMod(me) || !room.meeting) return;
-        extendMeeting(room, num(value, 1, 600) || 15);
-        break;
-      case 'setLimit':
-        if (me.role !== 'host' || !room.meeting) return;
-        { const min = num(value, 0, 600); room.limitMin = min; room.meeting.limitMin = min; room.meeting.endsAt = min > 0 ? room.meeting.startedAt + min * 60e3 : 0; saveRoom(room); armMeetingClock(room); io.to(roomId).emit('meeting-clock', { endsAt: room.meeting.endsAt }); }
-        break;
-      default:
-    }
-  });
-
-  socket.on('room-settings', (patch = {}) => {
-    if (!isMod(me)) return;
-    const s = room.settings;
-    for (const k of ['lobby', 'locked', 'allowUnmute', 'allowShare', 'allowChat', 'allowPrivate', 'allowAnnotate']) if (k in patch) s[k] = !!patch[k];
-    if ('context' in patch) s.context = clip(patch.context, 3000);
-    if ('title' in patch) room.title = clip(patch.title, 60).trim();
-    const R = rt(roomId);
-    if ('allowUnmute' in patch && s.allowUnmute) {
-      for (const u of R.users.values()) if (u.micLocked) { u.micLocked = false; io.to(u.id).emit('force', { micUnlocked: true, by: me.name }); io.to(roomId).emit('user-updated', strip(u)); }
-      R.hostMuted.clear();
-    }
-    if (!s.lobby) {
-      for (const [wid, w] of [...R.waiting]) {
-        if (w.rejoin) continue; // người đã rời phòng vẫn phải được duyệt
-        R.waiting.delete(wid);
-        const t = rid(12); room.admitted[t] = { name: w.name, role: 'guest', did: w.did };
-        io.to(wid).emit('admitted', { token: t });
-      }
-    }
-    if (!s.allowShare) for (const u of R.users.values()) if (u.screen && !isMod(u)) io.to(u.id).emit('force', { screen: false, by: me.name });
-    saveRoom(room);
-    emitLobby(roomId);
-    io.to(roomId).emit('room', { ...publicRoom(room), by: me.name, changed: Object.keys(patch) });
-  });
+  socket.on('mod', ({ action, target, value } = {}) => { if (isMod(me)) modAction(room, me, action, target, value); });
+  socket.on('room-settings', (patch = {}) => { if (isMod(me)) applyRoomSettings(room, me.name, patch); });
 
   socket.on('update-me', (patch = {}) => {
     if (!me) return;
@@ -1398,6 +1553,8 @@ io.on('connection', (socket) => {
   for (const [k, v] of Object.entries(saved)) if (KEY_NAMES.includes(k) && v) process.env[k] = v;
   if (Object.keys(saved).length) { reloadKeys(); tts.reload(); }
   console.log(`Lưu trữ quản trị: ${mode === 'supabase' ? 'Supabase (bền vững)' : 'ổ đĩa'}${Object.keys(saved).length ? ` · nạp ${Object.keys(saved).length} khóa đã lưu` : ''}`);
+  // Cuộc họp còn dở từ lần chạy trước (máy chủ khởi động lại khi chưa ai rời phòng): chờ người vào lại, quá hạn thì kết thúc
+  for (const r of rooms.values()) if (r.meeting) { scheduleEnd(r, MEETING_GRACE); armMeetingClock(r); }
   server.listen(PORT, onListen);
 })();
 function onListen() {

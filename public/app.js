@@ -226,6 +226,9 @@
     const m = location.pathname.match(/^\/r\/([a-z0-9-]{4,40})$/);
     if (m) {
       S.roomId = m[1];
+      // Quản trị viên mở phòng với quyền chủ phòng: /r/<id>#host=<khóa> -> lưu khóa rồi xoá khỏi thanh địa chỉ
+      const hk = location.hash.match(/^#host=([a-f0-9]{32})$/);
+      if (hk) { localStorage.setItem(`pm_host_${S.roomId}`, hk[1]); history.replaceState(null, '', location.pathname); }
       S.hostKey = localStorage.getItem(`pm_host_${S.roomId}`);
       S.guestToken = localStorage.getItem(`pm_guest_${S.roomId}`);
       const info = await fetch(`/api/rooms/${S.roomId}`).then((r) => (r.ok ? r.json() : null)).catch(() => null);
@@ -570,7 +573,7 @@
     if (old && !old.hand && u.hand && u.id !== S.me.id) toast(t('call.handRaised', { name: u.name }));
     updateTile(u.id); renderPeople(); renderCallCard(); updateStage(); applyVolumes();
   });
-  socket.on('note', ({ kind, name, by }) => { if (kind === 'kicked') toast(t('note.kicked', { name, by })); });
+  socket.on('note', ({ kind, name, by, text }) => { if (kind === 'kicked') toast(t('note.kicked', { name, by })); else if (kind === 'admin' && text) { beep(); toast(`📢 ${by}: ${text}`, { ms: 15000 }); } });
 
   function renderPeople() {
     const ul = $('#people'); ul.innerHTML = '';
