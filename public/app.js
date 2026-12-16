@@ -472,11 +472,7 @@
     for (const w of list) {
       if (S.seenLobby.has(w.id)) continue;
       S.seenLobby.add(w.id);
-      knockToasts.set(w.id, toast(t(w.rejoin ? 'lobby.knockAgain' : 'lobby.knock', { name: w.name, lang: NATIVE[w.lang] || w.lang }), {
-        ms: 15000,
-        actions: [[t('lobby.admit'), () => socket.emit('mod', { action: 'admit', target: w.id }), 'accent'], [t('lobby.deny'), () => socket.emit('mod', { action: 'deny', target: w.id })]],
-      }));
-      beep();
+      if (amMod()) { beep(); setTimeout(() => beep(1175), 180); }
     }
     renderLobby();
   });
@@ -493,6 +489,25 @@
     const badge = $('#mnav [data-m=people] .badge');
     badge.classList.toggle('hidden', !vis); badge.textContent = S.lobby.length;
     $('#cPeople').classList.toggle('alert', vis);
+    renderLobbyBar(); updateTabBadge();
+  }
+  // Thanh thông báo luôn hiện (cả khi đang họp video, trên điện thoại) cho tới khi chủ phòng duyệt hết
+  function renderLobbyBar() {
+    const bar = $('#lobbyBar');
+    const vis = !!S.me && amMod() && S.lobby.length > 0;
+    bar.classList.toggle('hidden', !vis);
+    if (!vis) return bar.replaceChildren();
+    const act = (action, target) => () => socket.emit('mod', { action, target });
+    const rows = S.lobby.slice(0, 4).map((w) => h('div', { class: 'lb-row' },
+      avatar({ name: w.name, color: '#64748b' }, 'sm'),
+      h('span', { class: 'lb-name' }, t(w.rejoin ? 'lobby.knockAgain' : 'lobby.knock', { name: w.name, lang: NATIVE[w.lang] || w.lang })),
+      h('button', { class: 'btn sm accent', onclick: act('admit', w.id) }, t('lobby.admit')),
+      h('button', { class: 'btn sm', onclick: act('deny', w.id) }, t('lobby.deny')),
+    ));
+    const head = h('div', { class: 'lb-head' }, h('span', { class: 'dot-pulse' }), h('b', {}, `${t('lobby.requests')} (${S.lobby.length})`),
+      S.lobby.length > 1 ? h('button', { class: 'btn sm accent', onclick: act('admit', '*') }, t('lobby.admitAll')) : '');
+    const more = S.lobby.length > 4 ? h('div', { class: 'lb-more' }, `+${S.lobby.length - 4}`) : '';
+    bar.replaceChildren(head, ...rows, more);
   }
   $('#btnAdmitAll').onclick = () => socket.emit('mod', { action: 'admit', target: '*' });
   let audioCtx;
@@ -1035,9 +1050,10 @@
     if (!S.me) return;
     if (!document.hidden && chatVisible()) S.unseenHere = 0;
     const n = unreadTotal();
+    const waiting = amMod() ? S.lobby.length : 0;
     const base = `${S.room?.title || t('room.untitled')} · PolyMeet`;
-    document.title = n ? `(${n}) ${base}` : base;
-    drawFavicon(n);
+    document.title = (waiting ? `🔔 ${t('lobby.titleWaiting', { n: waiting })} · ` : '') + (n ? `(${n}) ${base}` : base);
+    drawFavicon(n + waiting);
   }
   document.addEventListener('visibilitychange', () => { if (!document.hidden) updateTabBadge(); });
   addEventListener('focus', () => updateTabBadge());

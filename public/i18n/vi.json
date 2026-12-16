@@ -366,5 +366,6 @@
  "mn.pMed": "Vừa",
  "mn.pLow": "Thấp",
  "mn.aiFail": "AI tạm thời lỗi",
- "mn.aiFailLong": "AI tạm thời không lập được biên bản (kiểm tra khóa Claude). Đang hiển thị toàn bộ nội dung trao đổi; bấm Cập nhật để thử lại."
+ "mn.aiFailLong": "AI tạm thời không lập được biên bản (kiểm tra khóa Claude). Đang hiển thị toàn bộ nội dung trao đổi; bấm Cập nhật để thử lại.",
+ "lobby.titleWaiting": "{n} người chờ duyệt"
 }

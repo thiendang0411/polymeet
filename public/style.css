@@ -859,3 +859,17 @@ body.annot-open { overscroll-behavior: none; }
 .mail-form { display: flex; flex-direction: column; gap: 10px; }
 .mail-form .lbl { font-size: 13px; font-weight: 600; }
 .hint.err { color: #c0392b; font-size: 13px; }
+
+/* Thanh duyệt khách đang chờ: luôn nổi trên cùng, kể cả khi đang họp video */
+.lobby-bar { position: fixed; top: 14px; left: 50%; transform: translateX(-50%); z-index: 120; width: min(520px, calc(100vw - 24px));
+  padding: 12px 14px; border-radius: 20px; background: rgba(255,255,255,.97); border: 1px solid rgba(255,149,0,.45);
+  box-shadow: 0 12px 34px rgba(0,0,0,.18), 0 0 0 4px rgba(255,149,0,.12); display: flex; flex-direction: column; gap: 8px;
+  animation: lbIn .35s var(--ease, ease) both; }
+.lobby-bar.hidden { display: none; }
+@keyframes lbIn { from { opacity: 0; transform: translate(-50%, -12px); } }
+.lb-head { display: flex; align-items: center; gap: 8px; font-size: 14px; }
+.lb-head .btn { margin-left: auto; }
+.lb-row { display: flex; align-items: center; gap: 10px; font-size: 13.5px; }
+.lb-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
+.lb-more { font-size: 12px; color: var(--muted); padding-left: 40px; }
+@media (max-width: 760px) { .lobby-bar { top: max(10px, env(safe-area-inset-top)); } .lb-row { flex-wrap: wrap; } .lb-name { flex-basis: calc(100% - 44px); white-space: normal; } }

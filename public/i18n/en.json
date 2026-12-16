@@ -366,5 +366,6 @@
  "mn.pMed": "Medium",
  "mn.pLow": "Low",
  "mn.aiFail": "AI temporarily unavailable",
- "mn.aiFailLong": "AI couldn't write the minutes right now (check the Claude key). Showing the full discussion instead; press Update to try again."
+ "mn.aiFailLong": "AI couldn't write the minutes right now (check the Claude key). Showing the full discussion instead; press Update to try again.",
+ "lobby.titleWaiting": "{n} waiting to join"
 }
