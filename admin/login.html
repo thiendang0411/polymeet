@@ -1,0 +1,63 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<meta name="robots" content="noindex">
+<title>Đăng nhập quản trị · PolyMeet</title>
+<link rel="stylesheet" href="/style.css">
+<style>
+  .wrap { min-height: 100vh; display: grid; place-items: center; padding: 24px 16px; }
+  .card { width: min(400px, 100%); padding: 28px; border-radius: 28px; }
+  .brand { display: flex; align-items: center; gap: 10px; font-weight: 700; margin-bottom: 18px; }
+  .logo { width: 34px; height: 34px; border-radius: 11px; display: grid; place-items: center; color: #fff; font-weight: 800; background: var(--amber-grad, linear-gradient(135deg,#ffb340,#ff8a00)); }
+  h1 { font-size: 22px; margin: 0 0 6px; letter-spacing: -.02em; }
+  .lead { color: var(--muted); font-size: 13.5px; line-height: 1.5; margin: 0 0 18px; }
+  label { display: block; font-size: 13px; font-weight: 600; margin-bottom: 6px; }
+  .pw { position: relative; }
+  .pw input { width: 100%; height: 46px; border-radius: 14px; border: 1px solid rgba(0,0,0,.1); background: rgba(255,255,255,.85); padding: 0 46px 0 14px; font: inherit; font-size: 15px; }
+  .pw input:focus { outline: 2px solid rgba(255,149,0,.45); outline-offset: 1px; }
+  .eye { position: absolute; right: 6px; top: 6px; width: 34px; height: 34px; border-radius: 10px; color: var(--muted); }
+  .btn.accent { width: 100%; height: 46px; margin-top: 14px; font-size: 15px; }
+  .err { color: #c0392b; font-size: 13px; min-height: 18px; margin-top: 10px; }
+  .hint { color: var(--muted); font-size: 12px; line-height: 1.5; margin-top: 14px; }
+  .hint code { background: rgba(0,0,0,.06); padding: 1px 5px; border-radius: 6px; }
+</style>
+</head>
+<body>
+<div class="bg"><span class="blob b1"></span><span class="blob b2"></span><span class="blob b3"></span></div>
+<div class="wrap">
+  <form class="card glass" id="f" autocomplete="on">
+    <div class="brand"><span class="logo">P</span>PolyMeet</div>
+    <h1>Đăng nhập quản trị</h1>
+    <p class="lead">Quản lý khóa API, email và lịch sử cuộc họp.</p>
+    <label for="pw">Mật khẩu quản trị</label>
+    <div class="pw">
+      <input id="pw" name="password" type="password" autocomplete="current-password" required autofocus>
+      <button class="eye" type="button" id="eye" aria-label="Hiện mật khẩu">👁</button>
+    </div>
+    <button class="btn accent" type="submit" id="go">Đăng nhập</button>
+    <div class="err" id="err" role="alert"></div>
+    <p class="hint">Mật khẩu là giá trị biến <code>ADMIN_PASSWORD</code> trên máy chủ. Trên Render: dịch vụ polymeet → <b>Environment</b> → bấm biểu tượng con mắt ở dòng <code>ADMIN_PASSWORD</code>. Đăng nhập được giữ 7 ngày trên trình duyệt này.</p>
+  </form>
+</div>
+<script>
+const err = document.getElementById('err'), pw = document.getElementById('pw'), go = document.getElementById('go');
+const next = (() => { const n = new URLSearchParams(location.search).get('next') || '/admin'; return /^\/(admin|api\/admin)(\/|\?|$)/.test(n) && !n.startsWith('//') ? n : '/admin'; })();
+fetch('/api/admin/login-info').then((r) => r.json()).then((j) => {
+  if (!j.enabled) { err.textContent = 'Máy chủ chưa đặt ADMIN_PASSWORD (ít nhất 8 ký tự), nên chưa đăng nhập từ xa được.'; go.disabled = true; }
+});
+document.getElementById('eye').onclick = () => { pw.type = pw.type === 'password' ? 'text' : 'password'; pw.focus(); };
+document.getElementById('f').addEventListener('submit', async (e) => {
+  e.preventDefault(); err.textContent = ''; go.disabled = true; go.textContent = 'Đang đăng nhập…';
+  try {
+    const r = await fetch('/api/admin/login', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ password: pw.value }) });
+    const j = await r.json().catch(() => ({}));
+    if (!r.ok) throw new Error(j.error || `Lỗi ${r.status}`);
+    location.replace(next);
+  } catch (x) { err.textContent = x.message; pw.select(); go.disabled = false; go.textContent = 'Đăng nhập'; }
+});
+</script>
+</body>
+</html>

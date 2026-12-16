@@ -182,6 +182,41 @@ async function prewarmI18n() {
 // Chỉ mở được từ chính máy chạy server: kết nối loopback, không qua tunnel/proxy, đúng Host và Origin.
 const KEY_NAMES = ['GOOGLE_TRANSLATE_API_KEY', 'ANTHROPIC_API_KEY', 'ELEVENLABS_API_KEY', 'OPENAI_API_KEY', 'DEEPL_API_KEY', 'GMAIL_SCRIPT_URL', 'BREVO_API_KEY', 'RESEND_API_KEY', 'MAIL_FROM', 'ADMIN_EMAIL'];
 const LOCAL_HOSTS = new Set([`localhost:${PORT}`, `127.0.0.1:${PORT}`, `[::1]:${PORT}`]);
+// ---- Đăng nhập quản trị ----
+const adminPass = () => { const p = process.env.ADMIN_PASSWORD || ''; return p.length >= 8 ? p : ''; };
+const ADMIN_COOKIE = 'pm_admin', ADMIN_TTL = 7 * 864e5;
+const adminSig = (exp) => hmac(`admin:${exp}:${crypto.createHash('sha256').update(adminPass()).digest('hex').slice(0, 16)}`).slice(0, 40);
+function readCookie(req, name) {
+  for (const part of String(req.headers.cookie || '').split(';')) { const i = part.indexOf('='); if (i > 0 && part.slice(0, i).trim() === name) return decodeURIComponent(part.slice(i + 1).trim()); }
+  return '';
+}
+function adminCookieOk(req) {
+  const [exp, sig] = readCookie(req, ADMIN_COOKIE).split('.');
+  if (!exp || !sig || Number(exp) < Date.now()) return false;
+  const a = Buffer.from(sig), b = Buffer.from(adminSig(exp));
+  return a.length === b.length && crypto.timingSafeEqual(a, b);
+}
+const isHttps = (req) => req.secure || String(req.headers['x-forwarded-proto'] || '').split(',')[0].trim() === 'https';
+const loginTries = new Map();
+app.get('/admin/login', (_req, res) => res.sendFile(path.join(__dirname, 'admin', 'login.html')));
+app.get('/api/admin/login-info', (_req, res) => res.json({ enabled: !!adminPass() }));
+app.post('/api/admin/login', (req, res) => {
+  const origin = req.headers.origin;
+  if (origin && origin !== `https://${req.headers.host}` && origin !== `http://${req.headers.host}`) return res.status(403).end();
+  if (!adminPass()) return res.status(400).json({ error: 'Chưa đặt ADMIN_PASSWORD (ít nhất 8 ký tự) trên máy chủ' });
+  const ip = String(req.headers['x-forwarded-for'] || req.socket.remoteAddress || '').split(',')[0].trim();
+  const now = Date.now(), t = (loginTries.get(ip) || []).filter((x) => now - x < 10 * 60e3);
+  if (t.length >= 10) return res.status(429).json({ error: 'Sai quá nhiều lần, thử lại sau 10 phút' });
+  const given = String(req.body?.password || '');
+  const a = crypto.createHash('sha256').update(given).digest(), b = crypto.createHash('sha256').update(adminPass()).digest();
+  if (!crypto.timingSafeEqual(a, b)) { t.push(now); loginTries.set(ip, t); return res.status(401).json({ error: 'Sai mật khẩu' }); }
+  loginTries.delete(ip);
+  const exp = now + ADMIN_TTL;
+  res.cookie(ADMIN_COOKIE, `${exp}.${adminSig(exp)}`, { httpOnly: true, sameSite: 'strict', secure: isHttps(req), maxAge: ADMIN_TTL, path: '/' });
+  res.json({ ok: true });
+});
+app.post('/api/admin/logout', (_req, res) => { res.clearCookie(ADMIN_COOKIE, { path: '/' }); res.json({ ok: true }); });
+
 function localOnly(req, res, next) {
   const ip = req.socket.remoteAddress || '';
   const loopback = ['127.0.0.1', '::1', '::ffff:127.0.0.1'].includes(ip);
@@ -190,17 +225,13 @@ function localOnly(req, res, next) {
   const origin = req.headers.origin;
   const originOk = !origin || [...LOCAL_HOSTS].some((x) => origin === `http://${x}`);
   if (loopback && !proxied && hostOk && originOk) return next();
-  // Trên máy chủ: đặt ADMIN_PASSWORD để mở /admin từ xa (trình duyệt hỏi mật khẩu, tên đăng nhập tùy ý)
-  const pass = process.env.ADMIN_PASSWORD || '';
-  if (pass.length >= 8) {
-    const m = String(req.headers.authorization || '').match(/^Basic (.+)$/);
-    const given = m ? Buffer.from(m[1], 'base64').toString('utf8').split(':').slice(1).join(':') : '';
-    const a = crypto.createHash('sha256').update(given).digest(), b = crypto.createHash('sha256').update(pass).digest();
+  // Trên máy chủ: đăng nhập ở /admin/login bằng ADMIN_PASSWORD
+  if (adminPass()) {
     const sameOrigin = !origin || origin === `https://${req.headers.host}` || origin === `http://${req.headers.host}`;
-    if (crypto.timingSafeEqual(a, b) && sameOrigin) return next();
     if (!sameOrigin) return res.status(403).end();
-    res.set('WWW-Authenticate', 'Basic realm="PolyMeet admin", charset="UTF-8"');
-    return res.status(401).type('text/plain; charset=utf-8').send('Cần mật khẩu quản trị (ADMIN_PASSWORD).');
+    if (adminCookieOk(req)) return next();
+    if (req.method === 'GET' && String(req.headers.accept || '').includes('text/html')) return res.redirect(302, '/admin/login?next=' + encodeURIComponent(req.originalUrl));
+    return res.status(401).json({ error: 'Phiên đăng nhập quản trị đã hết, hãy đăng nhập lại' });
   }
   res.status(403).type('text/plain; charset=utf-8').send('Trang này chỉ mở được trên máy đang chạy server: http://localhost:' + PORT + '/admin');
 }

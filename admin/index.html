@@ -62,9 +62,10 @@
       <button class="btn" type="button" id="test">Thử khóa & đo tốc độ</button>
       <a class="btn" href="/admin/history">Lịch sử cuộc họp</a>
       <a class="btn" href="/">Về PolyMeet</a>
+      <button class="btn" type="button" id="logout">Đăng xuất</button>
     </div>
     <div class="status" id="st"></div>
-    <p class="note">Trang này chỉ mở được trên máy chạy server (localhost), hoặc trên máy chủ khi nhập đúng mật khẩu quản trị (ADMIN_PASSWORD). Người vào qua link mời không truy cập được. Khóa không bao giờ được gửi lại trình duyệt — chỉ hiện 4 ký tự cuối.</p>
+    <p class="note">Trang này chỉ mở được trên máy chạy server (localhost), hoặc trên máy chủ sau khi đăng nhập bằng mật khẩu quản trị (ADMIN_PASSWORD). Người vào qua link mời không truy cập được. Khóa không bao giờ được gửi lại trình duyệt — chỉ hiện 4 ký tự cuối.</p>
   </form>
 </div>
 <script>
@@ -101,6 +102,7 @@ document.getElementById('testMail').onclick = async () => {
   try { const j = await api('/api/admin/test-mail', { to: document.getElementById('testTo').value.trim() }); show(`Đã gửi thư thử (qua ${j.via}). Kiểm tra hộp thư, kể cả mục Spam.`); }
   catch (e) { show(e.message === 'nomail' ? 'Chưa cấu hình gửi email (chưa có GMAIL_SCRIPT_URL)' : e.message, true); }
 };
+document.getElementById('logout').onclick = async () => { await fetch('/api/admin/logout', { method: 'POST' }); location.href = '/admin/login'; };
 const show = (txt, err) => { st.textContent = txt; st.className = 'status show' + (err ? ' err' : ''); };
 const NAMES = { gfree: 'Google miễn phí', mymemory: 'MyMemory', google: 'Google Cloud', deepl: 'DeepL', claude: 'Claude', elevenlabs: 'ElevenLabs', openai: 'OpenAI' };
 function render(s) {
