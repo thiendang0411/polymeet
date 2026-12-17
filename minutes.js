@@ -51,11 +51,12 @@ const SCHEMA = {
     tasks: {
       type: 'array',
       items: {
-        type: 'object', additionalProperties: false, required: ['task', 'owner', 'deadline', 'priority', 'note'],
+        type: 'object', additionalProperties: false, required: ['task', 'owner', 'deadline', 'due_date', 'priority', 'note'],
         properties: {
           task: { type: 'string' },
           owner: { type: 'string', description: 'Exact participant name, or empty string if nobody was assigned' },
           deadline: { type: 'string', description: 'Deadline as stated in the meeting, or empty string' },
+          due_date: { type: 'string', description: 'The deadline as a calendar date YYYY-MM-DD (resolve relative dates like "Friday" against the meeting date), or empty string' },
           priority: { type: 'string', enum: ['high', 'medium', 'low'] },
           note: { type: 'string' },
         },
@@ -88,7 +89,8 @@ async function generate({ session, messages, title, lang }) {
     '- open_issues: questions or problems left unresolved.',
     '- Keep it concise: an empty array is fine when a section has no content. Ignore greetings and small talk.',
   ].join('\n');
-  const user = `Meeting: ${title || '(untitled)'}\nParticipants:\n${people}\n\nMeeting log (time zone ${tz}):\n${body}`;
+  const day = new Date(session.startedAt).toLocaleDateString('en-CA', { timeZone: tz, weekday: 'long', year: 'numeric', month: '2-digit', day: '2-digit' });
+  const user = `Meeting: ${title || '(untitled)'}\nMeeting date: ${day}\nParticipants:\n${people}\n\nMeeting log (time zone ${tz}):\n${body}`;
   const req = {
     model: MODEL(), max_tokens: 16000,
     system,
@@ -107,6 +109,97 @@ async function generate({ session, messages, title, lang }) {
   const text = res.content.filter((b) => b.type === 'text').map((b) => b.text).join('');
   const data = JSON.parse(text);
   return { data, n: lines.length, at: Date.now(), lang };
+}
+
+
+// ================= Các lời gọi AI khác =================
+/** Gọi Claude một lần; trả văn bản hoặc JSON (khi có schema). Tự chuyển mô hình dự phòng nếu bị từ chối. */
+async function callClaude({ system, user, schema, effort = 'low', maxTokens = 8000 }) {
+  const c = ai();
+  if (!c) throw Object.assign(new Error('noai'), { code: 'noai' });
+  const req = {
+    model: MODEL(), max_tokens: maxTokens, system,
+    messages: [{ role: 'user', content: user }],
+    output_config: schema ? { effort, format: { type: 'json_schema', schema } } : { effort },
+  };
+  let res;
+  try { res = await c.beta.messages.create({ ...req, betas: ['server-side-fallback-2026-07-01'], fallbacks: 'default' }); }
+  catch (e) { if (!(e instanceof Anthropic.BadRequestError)) throw e; res = await c.messages.create(req); }
+  if (res.stop_reason === 'refusal') throw Object.assign(new Error('refused'), { code: 'refused' });
+  const text = res.content.filter((b) => b.type === 'text').map((b) => b.text).join('').trim();
+  return schema ? JSON.parse(text) : text;
+}
+const logLines = (lines, tz) => {
+  const f = (ts) => new Date(ts).toLocaleString('en-GB', { timeZone: tz, day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' });
+  return lines.map((l) => `[${f(l.ts)}] ${l.name}${l.kind === 'voice' ? ' (spoken)' : l.kind === 'file' ? ' (shared file)' : ''}: ${l.text}`).join('\n');
+};
+
+/** Người vào trễ: tóm tắt những gì đã diễn ra trước khi họ vào */
+async function catchup({ session, messages, title, lang, until }) {
+  const lines = timeline(session, messages).filter((l) => l.ts <= until);
+  if (lines.length < 2) throw Object.assign(new Error('empty'), { code: 'empty' });
+  const tz = validTz(session.tz);
+  const target = LANG_NAMES[lang] || 'English';
+  const system = [
+    `You brief a participant who just joined a meeting late. Write in ${target}.`,
+    'Use only what is in the log. Never invent facts, numbers or decisions.',
+    'Format: one opening sentence on what the meeting is about, then at most 6 short bullet lines starting with "• " covering what was discussed, what was decided (say who), and anything currently being debated or waiting for an answer.',
+    'No headings, no markdown other than the bullets. Keep it under 120 words.',
+  ].join('\n');
+  const text = await callClaude({ system, user: `Meeting: ${title || '(untitled)'}\n\nLog so far (time zone ${tz}):\n${logLines(lines, tz)}`, effort: 'low', maxTokens: 4000 });
+  return { text, n: lines.length };
+}
+
+/** Hỏi đáp dựa trên toàn bộ lịch sử phòng họp (chat, lời nói, biên bản, góp ý tài liệu) */
+async function ask({ question, lang, title, tz, history, notes, minutesText }) {
+  const target = LANG_NAMES[lang] || 'English';
+  const z = validTz(tz);
+  const system = [
+    'You answer questions about a team\'s meeting room using only the records provided: chat and speech logs across several meetings, earlier minutes, and comments left on shared documents.',
+    `Answer in ${target}, briefly and directly (at most about 120 words).`,
+    'Quote who said or decided what and when (date and time) whenever the records show it.',
+    'If the records do not contain the answer, say so plainly and suggest who in the log might know. Never guess or invent.',
+  ].join('\n');
+  const parts = [`Room: ${title || '(untitled)'}`, `Today: ${new Date().toLocaleDateString('en-CA', { timeZone: z, weekday: 'long', year: 'numeric', month: '2-digit', day: '2-digit' })}`];
+  if (minutesText) parts.push(`Earlier minutes:\n${minutesText}`);
+  if (notes) parts.push(`Comments on shared documents:\n${notes}`);
+  parts.push(`Chat and speech log (time zone ${z}):\n${logLines(history, z) || '(empty)'}`);
+  parts.push(`Question: ${question}`);
+  return callClaude({ system, user: parts.join('\n\n'), effort: 'medium', maxTokens: 6000 });
+}
+
+const REVIEW_SCHEMA = {
+  type: 'object', additionalProperties: false, required: ['items'],
+  properties: {
+    items: {
+      type: 'array',
+      items: {
+        type: 'object', additionalProperties: false, required: ['line', 'kind', 'comment', 'replacement'],
+        properties: {
+          line: { type: 'integer', description: 'Index of the line in the document listing' },
+          kind: { type: 'string', enum: ['comment', 'fix'] },
+          comment: { type: 'string', description: 'The review note' },
+          replacement: { type: 'string', description: 'For kind=fix: the full corrected text of that line; otherwise empty string' },
+        },
+      },
+    },
+  },
+};
+/** AI rà tài liệu trước buổi họp: trả danh sách góp ý gắn với từng dòng */
+async function reviewDoc({ lines, lang, focus, glossary }) {
+  const target = LANG_NAMES[lang] || 'English';
+  const system = [
+    'You are a careful reviewer preparing a document for a meeting (contracts, proposals, reports).',
+    'You get the document as numbered lines. Find the issues that matter: errors in numbers, dates or names, inconsistencies between sections, ambiguous or risky wording, missing information, spelling or grammar mistakes.',
+    'For a wording, spelling or number error that can be fixed inside one line, use kind "fix" and give the full corrected line in "replacement". For everything else use kind "comment".',
+    `Write each comment in ${target}, one or two sentences, saying why it matters. Keep the replacement in the document's own language.`,
+    'Give at most 12 items, most important first. Skip trivial style preferences. An empty list is fine for a clean document.',
+    glossary ? `Company glossary (treat these terms as correct):\n${glossary}` : '',
+  ].filter(Boolean).join('\n');
+  const body = lines.map((l, i) => `${i}\t(p.${l.page}) ${l.text}`).join('\n');
+  const user = `${focus ? `Reviewer focus: ${focus}\n\n` : ''}Document lines:\n${body}`;
+  const out = await callClaude({ system, user, schema: REVIEW_SCHEMA, effort: 'medium', maxTokens: 12000 });
+  return (out.items || []).filter((x) => Number.isInteger(x.line) && x.line >= 0 && x.line < lines.length).slice(0, 12);
 }
 
 // ================= Nhãn văn bản =================
@@ -393,4 +486,4 @@ function transcriptText(archive) {
   return out.join('\n');
 }
 
-module.exports = { gmailScript, available, generate, buildDocx, toHtml, sendMail, mailProvider, labelsFor, fill, EMAIL_RE, transcriptText, timeline, validTz };
+module.exports = { gmailScript, available, generate, catchup, ask, reviewDoc, buildDocx, toHtml, sendMail, mailProvider, labelsFor, fill, EMAIL_RE, transcriptText, timeline, validTz };

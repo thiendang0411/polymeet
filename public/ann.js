@@ -104,6 +104,7 @@
   let E = null; // phiên đang mở
 
   function open(ctx, m) {
+    if (E && E.m.id === m.id && E.mini) return E.setMini(false);
     if (E) close();
     if (!canOpen(m.file)) return ctx.toast(ctx.t('ann.unsupported'));
     const { t, h, icon, socket } = ctx;
@@ -149,6 +150,14 @@
       h('div', { class: 'an-filter' }, ...filterBtns),
       h('p', { class: 'hint' }, t(canEdit ? 'ann.notesHint' : 'ann.readOnly')), sideList);
     const marginBtn = h('button', { class: `btn sm hide-xs${E.margin ? ' on' : ''}`, title: t('ann.marginHint'), onclick: () => { E.margin = !E.margin; marginBtn.classList.toggle('on', E.margin); layoutCards(); } }, '🗒️ ', t('ann.margin'));
+    const aiBtn = pdf && canEdit ? h('button', { class: 'btn sm ai', title: t('ann.aiHint'), onclick: () => aiReview() }, '✨ ', h('span', { class: 'hide-xs' }, t('ann.ai'))) : '';
+    const reviseBtn = pdf && ctx.canClear(m) ? h('button', { class: 'btn sm hide-xs', title: t('ann.reviseHint'), onclick: () => revise() }, '📄 ', t('ann.revise')) : '';
+    const aiBar = h('div', { class: 'an-aibar glass hidden' }, h('span', { class: 'spin' }), h('span', {}, ''));
+    // khung chat nhóm bên phải để vừa thảo luận vừa sửa (máy tính; bật/tắt, kéo mép để chỉnh độ rộng)
+    const chatOn = () => localStorage.getItem('pm.wb-chat') !== '0';
+    const setChat = (on) => { document.body.classList.toggle('wb-chat', on); chatBtn.classList.toggle('on', on); localStorage.setItem('pm.wb-chat', on ? '1' : '0'); setTimeout(() => dispatchEvent(new Event('resize')), 30); };
+    const chatBtn = h('button', { class: `btn sm hide-xs${chatOn() ? ' on' : ''}`, title: t('ann.chatHint'), onclick: () => setChat(!document.body.classList.contains('wb-chat')) }, h('span', { html: icon('chat') }), t('ann.chat'));
+    document.body.classList.toggle('wb-chat', chatOn());
     const presentBtn = h('button', { class: 'btn sm', title: t('ann.presentHint'), onclick: () => setPresenting(!E.presenting) }, '📡 ', h('span', { class: 'hide-xs' }, t('ann.present')));
 
     root.replaceChildren(
@@ -156,18 +165,24 @@
         h('div', { class: 'an-title' }, h('b', {}, `${pdf ? '📕' : '🖼️'} ${m.file.name}`), h('small', {}, `${t('ann.title')} · ${m.name}`)),
         viewersEl,
         h('div', { class: 'an-actions' },
-          presentBtn, marginBtn,
+          aiBtn, reviseBtn, chatBtn, presentBtn, marginBtn,
           h('button', { class: 'btn sm', onclick: () => toggleSide() }, '💬 ', h('span', { class: 'hide-xs' }, t('ann.notes')), ' ', countEls[0]),
           h('button', { class: 'btn sm hide-xs', title: t(pdf ? 'ann.print' : 'ann.download'), onclick: pdf ? printExport : download }, h('span', { html: icon('download') }), t(pdf ? 'ann.print' : 'ann.download')),
           h('button', { class: 'btn sm accent', title: t('ann.summaryHint'), onclick: sendSummary }, h('span', { html: icon('send') }), h('span', { class: 'hide-xs' }, t('ann.summary'))),
+          h('button', { class: 'icon-btn', title: t('ann.minimize'), html: icon('minus'), onclick: () => setMini(true) }),
           h('button', { class: 'icon-btn', title: t('common.close'), html: icon('x'), onclick: close }))),
+      h('div', { class: 'an-mini glass', onclick: (e) => { if (!e.target.closest('.x')) setMini(false); } },
+        h('span', { class: 'ic' }, pdf ? '📕' : '🖼️'),
+        h('div', { class: 'tx' }, h('b', {}, m.file.name), h('small', {}, t('ann.miniHint'))),
+        h('button', { class: 'btn sm accent' }, t('ann.restore')),
+        h('button', { class: 'icon-btn sm x', title: t('common.close'), html: icon('x'), onclick: close })),
       h('div', { class: 'an-body' },
         h('div', { class: 'an-tools glass' },
           ...toolBtns, h('hr'),
           ...(canEdit ? [h('div', { class: 'an-colors' }, ...colorBtns), h('div', { class: 'an-sizes' }, ...sizeBtns), h('hr'),
             h('button', { class: 'an-tool', title: `${t('ann.undo')} (Ctrl+Z)`, onclick: undo }, h('span', { class: 'e' }, '↩️'), h('small', {}, t('ann.undo')))] : []),
           ctx.canClear(m) ? h('button', { class: 'an-tool bad', title: t('ann.clear'), onclick: clearAll }, h('span', { class: 'e' }, '🗑️'), h('small', {}, t('ann.clear'))) : ''),
-        view, side),
+        view, side, aiBar),
       h('div', { class: 'an-zoom glass' },
         ...(pdf ? [h('button', { title: t('ann.prevPage'), onclick: () => gotoPage(curPage() - 1) }, '‹'), pageLbl, h('button', { title: t('ann.nextPage'), onclick: () => gotoPage(curPage() + 1) }, '›'), h('i', { class: 'sep' })] : []),
         h('button', { title: t('ann.zoomOut'), onclick: () => zoomBy(1 / 1.25) }, '−'), zoomLbl,
@@ -175,7 +190,7 @@
         h('button', { title: t('ann.fit'), onclick: fitView }, '⤢')));
     root.classList.remove('hidden');
     document.body.classList.add('annot-open');
-    Object.assign(E, { root, world, view, pagesLayer, shapesSvg, liveSvg, cursorLayer, linesSvg, cardsLayer, zoomLbl, pageLbl, viewersEl, sideList, side, toolBtns, followBar });
+    Object.assign(E, { aiBar, root, world, view, pagesLayer, shapesSvg, liveSvg, cursorLayer, linesSvg, cardsLayer, zoomLbl, pageLbl, viewersEl, sideList, side, toolBtns, followBar });
 
     // ---------- nạp nội dung: ảnh hoặc PDF ----------
     const session = E;
@@ -240,8 +255,18 @@
       if (pdf && !e.ctrlKey && !e.metaKey) { E.tx -= e.shiftKey ? e.deltaY : e.deltaX; E.ty -= e.shiftKey ? 0 : e.deltaY; clampPan(); applyT(); return; }
       zoomAt(e.clientX, e.clientY, Math.exp(-e.deltaY * (e.ctrlKey ? 0.01 : 0.0018)));
     }, { passive: false });
+    // thu nhỏ bảng trắng thành thẻ nhỏ góc màn hình, vẫn giữ kết nối và góp ý
+    function setMini(on) {
+      E.mini = on;
+      root.classList.toggle('mini', on);
+      document.body.classList.toggle('annot-open', !on);
+      document.body.classList.toggle('annot-mini', on);
+      if (on) document.body.classList.remove('wb-chat'); else document.body.classList.toggle('wb-chat', chatOn());
+      if (!on) setTimeout(() => dispatchEvent(new Event('resize')), 30);
+    }
+    E.setMini = setMini;
     E.onKey = (e) => {
-      if (E.editing) return;
+      if (E.editing || E.mini) return;
       if (e.target.closest?.('input,textarea')) return;
       if (e.key === 'Escape') return close();
       if (e.key === ' ') { E.space = true; view.classList.add('tool-pan'); e.preventDefault(); return; }
@@ -733,6 +758,62 @@
       const a = h('a', { href: URL.createObjectURL(b), download: outName() }); a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 2000);
     }
     // In / lưu PDF: mọi trang kèm chú thích + bảng tổng hợp góp ý
+    // ---------- AI rà tài liệu ----------
+    // lấy chữ từng dòng (kèm vị trí trên bảng trắng) từ pdf.js rồi gửi máy chủ để AI đề xuất góp ý
+    async function pageLines(p) {
+      const lib = await loadPdfLib();
+      const vp = p.pg.getViewport({ scale: PDF_W / p.vw });
+      const tc = await p.pg.getTextContent();
+      const lines = [];
+      let cur = null;
+      for (const it of tc.items) {
+        if (!('str' in it)) continue;
+        const tx = lib.Util.transform(vp.transform, it.transform);
+        const fh = Math.hypot(tx[2], tx[3]) || 10, x = tx[4], base = tx[5], w = it.width * vp.scale;
+        if (cur && Math.abs(base - cur.base) < fh * 0.45 && x >= cur.x - 2) {
+          if (it.str.trim() || it.str === ' ') { cur.text += (cur.right < x - fh * 0.15 && !cur.text.endsWith(' ') && !it.str.startsWith(' ') ? ' ' : '') + it.str; cur.right = Math.max(cur.right, x + w); cur.fh = Math.max(cur.fh, fh); }
+        } else {
+          if (cur && cur.text.trim()) lines.push(cur);
+          cur = it.str.trim() ? { text: it.str, x, base, right: x + w, fh } : null;
+        }
+        if (it.hasEOL && cur) { if (cur.text.trim()) lines.push(cur); cur = null; }
+      }
+      if (cur && cur.text.trim()) lines.push(cur);
+      return lines.map((l) => ({ page: p.i, text: l.text.replace(/\s+/g, ' ').trim(), x: l.x, y: p.y + l.base - l.fh * 0.85, w: l.right - l.x, h: l.fh * 1.1 }));
+    }
+    async function aiReview() {
+      if (!E.doc) return;
+      if (!confirm(t('ann.aiConfirm'))) return;
+      showAi(t('ann.aiReading'));
+      try {
+        let lines = [], chars = 0;
+        for (const p of E.pages) { const ls = await pageLines(p); for (const l of ls) { if (chars > 60000) break; lines.push(l); chars += l.text.length; } }
+        if (E !== session) return;
+        if (!lines.length) { showAi(null); return ctx.toast(t('ann.aiNoText')); }
+        showAi(t('ann.aiWorking'));
+        socket.timeout(240000).emit('ann-ai-review', { msgId: m.id, lines: lines.slice(0, 1500) }, (err, r) => {
+          if (E !== session) return;
+          showAi(null);
+          if (err || !r || r.error) return ctx.toast(t(r?.error === 'noai' ? 'ann.aiNoKey' : r?.error === 'busy' ? 'ann.aiBusy' : r?.error === 'notext' ? 'ann.aiNoText' : 'ann.aiFail'));
+          ctx.toast(r.n ? t('ann.aiDone', { n: r.n }) : t('ann.aiClean'));
+          if (r.n) toggleSide(true);
+        });
+      } catch (e) { console.error(e); showAi(null); ctx.toast(t('ann.aiFail')); }
+    }
+    function showAi(text) { E.aiBar.classList.toggle('hidden', !text); if (text) E.aiBar.lastChild.textContent = text; }
+    E.showAi = showAi;
+    // ---------- Xuất bản đã áp dụng các đề xuất sửa được chấp nhận ----------
+    function revise() {
+      const ok = (ctx.shapes(m.id) || []).filter((s) => s.tool === 'fix' && s.status === 'accepted');
+      if (!ok.length) return ctx.toast(t('ann.reviseNone'));
+      if (!confirm(t('ann.reviseConfirm', { n: ok.length }))) return;
+      ctx.toast(t('ann.revising'));
+      socket.timeout(120000).emit('ann-revise', { msgId: m.id }, (err, r) => {
+        if (err || !r || r.error) return ctx.toast(t(r?.error === 'gone' ? 'ann.reviseGone' : 'ann.reviseFail'));
+        ctx.toast(t('ann.revised', { n: r.applied, total: r.total }));
+      });
+    }
+
     async function printExport() {
       const w = window.open('', '_blank');
       if (!w) return ctx.toast(t('ann.popupBlocked'));
@@ -805,8 +886,8 @@ ${notes.length ? `<table><thead><tr><th>#</th><th>${esc(t('ann.cPage'))}</th><th
     removeEventListener('keyup', E.onKeyUp);
     removeEventListener('resize', E.onResize);
     E.doc?.destroy?.();
-    E.root.classList.add('hidden'); E.root.replaceChildren();
-    document.body.classList.remove('annot-open');
+    E.root.classList.add('hidden'); E.root.classList.remove('mini'); E.root.replaceChildren();
+    document.body.classList.remove('annot-open', 'wb-chat', 'annot-mini');
     E = null;
   }
   function event(type, msgId, payload) {
@@ -815,6 +896,53 @@ ${notes.length ? `<table><thead><tr><th>#</th><th>${esc(t('ann.cPage'))}</th><th
     if (type === 'cleared') { E.renderShapes(); if (payload && payload !== E.ctx.S.me?.name) E.ctx.toast(E.ctx.t('ann.clearedBy', { by: payload })); }
     if (type === 'live') E.live(payload);
     if (type === 'viewers') E.viewers(payload);
+    if (type === 'ai') E.showAi?.(payload.busy ? E.ctx.t('ann.aiBy', { name: payload.by }) : null);
   }
-  window.PMAnn = { svg, open, close, event, canOpen, isPdf, current: () => E?.m.id || null };
+
+  // ================= So sánh bản trước / sau khi sửa =================
+  async function compare(ctx, mNew, mOld) {
+    const { t, h, icon } = ctx;
+    if (!mNew || !mOld) return ctx.toast(t('cmp.missing'));
+    const marks = mNew.file.rev?.marks || [];
+    const root = h('div', { class: 'cmp' });
+    const cols = [0, 1].map((k) => {
+      const cv = h('canvas');
+      const hl = h('div', { class: 'cmp-hl' });
+      return { cv, hl, el: h('div', { class: 'cmp-col' }, h('div', { class: 'cmp-lbl' }, k ? t('cmp.after', { v: mNew.file.rev?.v || 2 }) : t('cmp.before')), h('div', { class: 'cmp-page' }, cv, hl)) };
+    });
+    const lbl = h('span', { class: 'cmp-pn' });
+    let docs = [], page = 1, n = 1;
+    const go = (d) => { page = Math.max(1, Math.min(n, page + d)); draw(); };
+    const onKey = (e) => { if (e.key === 'Escape') shut(); else if (e.key === 'ArrowRight') go(1); else if (e.key === 'ArrowLeft') go(-1); };
+    const shut = () => { removeEventListener('keydown', onKey); docs.forEach((d) => d.destroy?.()); root.remove(); };
+    const changed = [...new Set(marks.map((x) => x.page))].sort((a, b) => a - b);
+    const jump = changed.length ? h('div', { class: 'cmp-jump' }, t('cmp.changed'), ...changed.map((p) => h('button', { class: 'chip', onclick: () => { page = p; draw(); } }, String(p)))) : '';
+    root.append(h('div', { class: 'cmp-card glass' },
+      h('header', {}, h('b', {}, `${t('cmp.title')} · ${mNew.file.name}`), h('button', { class: 'icon-btn sm', html: icon('x'), onclick: shut })),
+      h('div', { class: 'cmp-nav' }, h('button', { class: 'btn sm', onclick: () => go(-1) }, '‹'), lbl, h('button', { class: 'btn sm', onclick: () => go(1) }, '›'), jump),
+      h('div', { class: 'cmp-body' }, cols[0].el, cols[1].el)));
+    document.body.append(root);
+    addEventListener('keydown', onKey);
+    lbl.textContent = t('ann.loading');
+    try {
+      docs = await Promise.all([openPdf(mOld.file.url), openPdf(mNew.file.url)]);
+      n = Math.min(docs[0].numPages, docs[1].numPages);
+      page = changed[0] || 1;
+      draw();
+    } catch (e) { console.error(e); lbl.textContent = t('ann.pdfFailed'); }
+    async function draw() {
+      lbl.textContent = t('cmp.page', { p: page, n });
+      const avail = Math.max(240, Math.min(720, (innerWidth - 80) / 2));
+      for (const [k, c] of cols.entries()) {
+        const pg = await docs[k].getPage(page);
+        const v1 = pg.getViewport({ scale: 1 });
+        const vp = pg.getViewport({ scale: (avail / v1.width) * (devicePixelRatio || 1) });
+        c.cv.width = vp.width; c.cv.height = vp.height;
+        c.cv.style.width = `${avail}px`; c.cv.style.height = `${(avail * v1.height) / v1.width}px`;
+        await pg.render({ canvasContext: c.cv.getContext('2d'), viewport: vp }).promise;
+        c.hl.replaceChildren(...marks.filter((x) => x.page === page).map((x) => h('i', { class: k ? 'after' : 'before', style: `left:${x.x * 100}%;top:${x.y * 100}%;width:${x.w * 100}%;height:${x.h * 100}%`, 'data-n': x.n })));
+      }
+    }
+  }
+  window.PMAnn = { svg, open, close, event, compare, canOpen, isPdf, current: () => E?.m.id || null };
 })();

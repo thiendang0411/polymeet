@@ -9,7 +9,7 @@
   <link rel="icon" id="favicon" href="data:," />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;500;600;700&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="/style.css?v=12" />
+  <link rel="stylesheet" href="/style.css?v=17" />
 </head>
 <body>
   <div class="bg" aria-hidden="true"><span class="blob b1"></span><span class="blob b2"></span><span class="blob b3"></span></div>
@@ -205,6 +205,7 @@
         <button id="pinAll" class="btn sm" data-t="pins.all"></button>
       </div>
 
+      <div id="catchup" class="catchup glass-in hidden"></div>
       <div id="messages" class="messages"></div>
 
       <div class="composer-wrap">
@@ -260,6 +261,14 @@
         <div class="pane" data-pane="pins"><div id="pinList" class="list"></div></div>
         <div class="pane" data-pane="files"><div class="pane-scroll"><div id="gallery" class="gallery"></div><div id="fileList" class="list"></div></div></div>
         <div class="pane" data-pane="notes"><div class="pane-scroll">
+          <section class="ask glass-in" id="askBox">
+            <form id="askForm" class="ask-form">
+              <span class="ask-ic" data-i="sparkle"></span>
+              <input id="askInput" maxlength="500" autocomplete="off" data-tp="ask.ph" />
+              <button class="btn sm accent" data-t="ask.go"></button>
+            </form>
+            <div id="askOut" class="ask-out hidden"></div>
+          </section>
           <section class="minutes glass-in" id="minutesBox">
             <div class="mn-head">
               <div><b data-t="mn.title"></b><small id="mnStatus"></small></div>
@@ -269,6 +278,16 @@
               </div>
             </div>
             <div id="minutesBody" class="mn-body"></div>
+          </section>
+          <section class="tasks glass-in" id="tasksBox">
+            <div class="mn-head">
+              <div><b data-t="tk.title"></b><small id="tkStatus"></small></div>
+              <div class="mn-acts mod-only">
+                <button id="btnTasksFromMn" class="btn sm" data-tt="tk.fromMnHint"><span data-i="sparkle"></span><span data-t="tk.fromMn"></span></button>
+                <button id="btnTaskAdd" class="btn sm icon-only" data-tt="tk.add"><span data-i="plus"></span></button>
+              </div>
+            </div>
+            <div id="taskList" class="task-list"></div>
           </section>
           <div class="notes-tools">
             <b class="nt-title" data-t="notes.speech"></b>
@@ -355,7 +374,7 @@
   <div id="lightbox" class="lightbox hidden"><img alt="" /></div>
 
   <script src="/socket.io/socket.io.js"></script>
-  <script src="/ann.js?v=6"></script>
-  <script src="/app.js?v=11"></script>
+  <script src="/ann.js?v=9"></script>
+  <script src="/app.js?v=13"></script>
 </body>
 </html>

@@ -57,6 +57,13 @@ Tuỳ chọn khác:
 - **Lưu cuộc họp về email**: đặt email nhận ở mục *Email & thông báo* (hoặc biến `ADMIN_EMAIL`) để mỗi cuộc họp kết thúc được gửi bản lưu (Word + .txt + .json)
 - Số tin chưa đọc hiện trên tiêu đề và biểu tượng tab trình duyệt
 - Giao diện Glassmorphism, tab trượt, hiệu ứng chuyển màn hình
+- **Vào trễ**: người vào sau hơn 2 phút được AI tóm tắt nhanh những gì đã bàn.
+- **Hỏi AI** (tab Biên bản): hỏi về nội dung các cuộc họp của phòng, AI chỉ trả lời theo dữ liệu đã ghi.
+- **Việc cần làm**: AI lấy việc từ biên bản kèm người phụ trách và hạn; tự nhắc qua email/Zalo trước hạn 1 ngày và khi quá hạn.
+- **Bảng trắng PDF**: AI rà tài liệu và đề xuất góp ý; *Xuất bản đã sửa* tạo bản PDF mới áp dụng các đề xuất được chấp nhận, kèm trang tổng hợp; nút *So sánh* xem trước/sau. Khung chat nhóm hiện bên phải khi mở bảng trắng (bật/tắt, kéo mép để chỉnh độ rộng); có nút thu nhỏ bảng trắng thành thẻ góc màn hình.
+- **Rê chuột vào tên người** (ô video, danh sách thành viên, tin nhắn) để mở nhanh nhắn riêng, gắn thẻ hoặc các thao tác khác.
+- **Từ điển thuật ngữ** (trang quản trị): thuật ngữ công ty dùng chung cho mọi bản dịch AI.
+- **Zalo**: mời họp, nhắc lịch, nhắc việc qua Zalo ZNS. Cần Zalo Official Account đã xác thực, đăng ký ZNS và mẫu tin được duyệt (tham số đặt tên `name`, `title`, `time`, `link`, `task`, `deadline`); nhập token và mã mẫu ở trang quản trị → Khóa API.
 
 ## Lưu ý khi dùng thật
 - Micro/camera cần **HTTPS**: dùng `cloudflared tunnel --url http://localhost:3000` hoặc deploy lên VPS/Render/Railway.

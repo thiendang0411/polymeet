@@ -22,6 +22,8 @@ const { translate, translateDict, providers, reloadKeys, LANG_NAMES } = require(
 const tts = require('./tts');
 const minutes = require('./minutes');
 const db = require('./db');
+const zalo = require('./zalo');
+const { applyFixes } = require('./pdfrev');
 
 const PORT = process.env.PORT || 3000;
 const UPLOAD_DIR = process.env.DATA_DIR ? path.join(DATA_DIR, 'uploads') : path.join(__dirname, 'uploads');
@@ -89,7 +91,7 @@ function getRoom(id) {
   id = String(id || '');
   let r = rooms.get(id);
   if (!r && signedId(id)) { r = newRoom(id); rooms.set(id, r); saveRoom(r); }
-  if (r) { r.settings = { ...DEFAULT_SETTINGS, ...r.settings }; r.annotations ||= {}; r.devices ||= {}; }
+  if (r) { r.settings = { ...DEFAULT_SETTINGS, ...r.settings }; r.annotations ||= {}; r.devices ||= {}; r.tasks ||= []; }
   return r;
 }
 // =================== HTTP ===================
@@ -143,16 +145,18 @@ function buildIcs({ uid, title, desc, url, start, durMin, tz }) {
 app.post('/api/room/:id/invite-email', async (req, res) => {
   const r = rooms.get(String(req.params.id)) || (signedId(String(req.params.id)) ? getRoom(String(req.params.id)) : null);
   if (!r) return res.status(404).json({ error: 'Không tìm thấy phòng' });
-  const { hostKey, emails, when, durationMin, note, lang } = req.body || {};
+  const { hostKey, emails, phones, when, durationMin, note, lang, remindMin } = req.body || {};
   if (!hostKey || sha(hostKey) !== r.hostKeyHash) return res.status(403).json({ error: 'Chỉ chủ phòng mới gửi được lịch họp' });
-  if (!minutes.mailProvider()) return res.status(503).json({ error: 'Máy chủ chưa cấu hình gửi email (xem trang Khóa API)' });
   const list = [...new Set((Array.isArray(emails) ? emails : []).map((e) => String(e).trim().toLowerCase()).filter((e) => minutes.EMAIL_RE.test(e)))].slice(0, 50);
-  if (!list.length) return res.status(400).json({ error: 'Chưa có địa chỉ email hợp lệ nào' });
+  const tels = [...new Set((Array.isArray(phones) ? phones : []).map(zalo.normPhone).filter(Boolean))].slice(0, 50);
+  if (!list.length && !tels.length) return res.status(400).json({ error: 'Chưa có địa chỉ email hoặc số điện thoại hợp lệ nào' });
+  if (list.length && !minutes.mailProvider()) return res.status(503).json({ error: 'Máy chủ chưa cấu hình gửi email (xem trang Khóa API)' });
+  if (tels.length && !zalo.available('invite')) return res.status(503).json({ error: 'Máy chủ chưa cấu hình Zalo (xem trang Khóa API)' });
   const day = new Date().toISOString().slice(0, 10);
   const b = inviteBudgetHttp.get(r.id) || { n: 0, day };
   if (b.day !== day) { b.n = 0; b.day = day; }
-  if (b.n + list.length > 200) return res.status(429).json({ error: 'Phòng này đã gửi quá nhiều lời mời hôm nay, thử lại ngày mai' });
-  b.n += list.length; inviteBudgetHttp.set(r.id, b);
+  if (b.n + list.length + tels.length > 200) return res.status(429).json({ error: 'Phòng này đã gửi quá nhiều lời mời hôm nay, thử lại ngày mai' });
+  b.n += list.length + tels.length; inviteBudgetHttp.set(r.id, b);
 
   const l = LANG_OK(lang);
   const start = Number(when) || Date.now() + 3600e3;
@@ -181,11 +185,72 @@ app.post('/api/room/:id/invite-email', async (req, res) => {
     try { await minutes.sendMail({ to, subject: `${l === 'vi' ? 'Lời mời họp' : 'Meeting invite'}: ${title}`, html, attachments: [{ filename: 'polymeet.ics', content: Buffer.from(ics, 'utf8'), contentType: 'text/calendar' }] }); sent++; bump('mail'); }
     catch (e) { errors.push(String(e.message).slice(0, 120)); }
   }
-  res.json({ ok: true, sent, failed: list.length - sent, errors: errors.slice(0, 3) });
+  const zdata = { title, time: new Date(start).toLocaleString('vi-VN', { timeZone: tz, hour: '2-digit', minute: '2-digit', day: '2-digit', month: '2-digit', year: 'numeric' }), link: url, name: '' };
+  for (const ph of tels) {
+    try { await zalo.send('invite', ph, zdata); sent++; bump('zalo'); }
+    catch (e) { errors.push(String(e.message).slice(0, 120)); }
+  }
+  // nhắc lịch trước giờ họp (email + Zalo)
+  const rm = num(remindMin, 0, 1440);
+  if (rm > 0 && start - rm * 60e3 > Date.now()) {
+    const all = (db.get('reminders', []) || []).filter((x) => !x.done && x.start > Date.now() - 864e5).slice(-500);
+    all.push({ id: rid(8), roomId: r.id, title, url, start, at: start - rm * 60e3, emails: list, phones: tels, lang: l, done: false });
+    db.set('reminders', all).catch(() => {});
+  }
+  res.json({ ok: true, sent, failed: list.length + tels.length - sent, errors: errors.slice(0, 3) });
 });
 
+// ---------- Nhắc việc & nhắc lịch họp (chạy mỗi phút) ----------
+const DUE_HOUR = '17:00'; // hạn trong ngày tính đến 17 giờ (giờ Việt Nam)
+const dueFromDate = (d) => (/^\d{4}-\d{2}-\d{2}$/.test(d || '') ? Date.parse(`${d}T${DUE_HOUR}:00+07:00`) : 0);
+const fmtVN = (ts) => new Date(ts).toLocaleString('vi-VN', { timeZone: 'Asia/Ho_Chi_Minh', hour: '2-digit', minute: '2-digit', day: '2-digit', month: '2-digit', year: 'numeric' });
+async function remindTask(r, tk, overdue) {
+  const url = `${PUBLIC_ORIGIN || `http://localhost:${PORT}`}/r/${r.id}`;
+  const subj = overdue ? `Việc đã quá hạn: ${tk.task}` : `Nhắc việc sắp đến hạn: ${tk.task}`;
+  const html = `<div style="font-family:system-ui,Segoe UI,Arial,sans-serif;max-width:560px">
+    <h3 style="margin:0 0 8px">${overdue ? 'Việc đã quá hạn' : 'Việc sắp đến hạn'}</h3>
+    <p style="margin:0 0 6px"><b>${esc(tk.task)}</b></p>
+    <p style="color:#555;margin:0 0 6px">Người phụ trách: ${esc(tk.owner || '—')} · Hạn: ${esc(tk.dueAt ? fmtVN(tk.dueAt) : tk.deadline || '—')}</p>
+    <p style="color:#555;margin:0 0 14px">Từ cuộc họp: ${esc(r.title || r.id)}</p>
+    <p><a href="${esc(url)}" style="background:#ff8a00;color:#fff;padding:10px 18px;border-radius:10px;text-decoration:none;font-weight:600">Mở phòng họp</a></p>
+  </div>`;
+  let ok = false;
+  if (tk.email && minutes.mailProvider()) { try { await minutes.sendMail({ to: tk.email, subject: `[PolyMeet] ${subj}`, html }); bump('mail'); ok = true; } catch (e) { console.log(`Nhắc việc email lỗi: ${String(e.message).slice(0, 160)}`); } }
+  if (tk.phone && zalo.available('task')) {
+    try { await zalo.send('task', tk.phone, { name: tk.owner || '', task: tk.task, deadline: tk.dueAt ? fmtVN(tk.dueAt) : tk.deadline || '', title: r.title || r.id, link: url }); bump('zalo'); ok = true; }
+    catch (e) { console.log(`Nhắc việc Zalo lỗi: ${String(e.message).slice(0, 160)}`); }
+  }
+  return ok;
+}
+let reminding = false;
+setInterval(async () => {
+  if (reminding) return; reminding = true;
+  try {
+    const now = Date.now();
+    for (const r of rooms.values()) {
+      let changed = false;
+      for (const tk of r.tasks || []) {
+        if (tk.done || !tk.dueAt || (!tk.email && !tk.phone)) continue;
+        if (!tk.remindedAt && tk.dueAt - now < 24 * 3600e3 && tk.dueAt > now) { tk.remindedAt = now; changed = true; if (await remindTask(r, tk, false)) io.to(r.id).emit('tasks', r.tasks); }
+        else if (!tk.overdueAt && now > tk.dueAt) { tk.overdueAt = now; changed = true; await remindTask(r, tk, true); }
+      }
+      if (changed) { saveRoom(r); io.to(r.id).emit('tasks', r.tasks); }
+    }
+    const list = db.get('reminders', []) || [];
+    const due = list.filter((x) => !x.done && x.at <= now && x.start > now - 15 * 60e3);
+    for (const x of due) {
+      x.done = true;
+      const whenTxt = fmtVN(x.start);
+      const html = `<div style="font-family:system-ui,Segoe UI,Arial,sans-serif;max-width:560px"><h3 style="margin:0 0 6px">${x.lang === 'vi' ? 'Sắp đến giờ họp' : 'Your meeting starts soon'}</h3><p style="margin:0 0 4px"><b>${esc(x.title)}</b></p><p style="color:#555;margin:0 0 14px">${esc(whenTxt)}</p><p><a href="${esc(x.url)}" style="background:#ff8a00;color:#fff;padding:10px 18px;border-radius:10px;text-decoration:none;font-weight:600">${x.lang === 'vi' ? 'Vào phòng họp' : 'Join the meeting'}</a></p></div>`;
+      for (const to of x.emails || []) { try { await minutes.sendMail({ to, subject: `${x.lang === 'vi' ? 'Nhắc lịch họp' : 'Meeting reminder'}: ${x.title}`, html }); bump('mail'); } catch { /* bỏ qua */ } }
+      for (const ph of x.phones || []) { try { await zalo.send('remind', ph, { title: x.title, time: whenTxt, link: x.url, name: '' }); bump('zalo'); } catch (e) { console.log(`Nhắc lịch Zalo lỗi: ${String(e.message).slice(0, 160)}`); } }
+    }
+    if (due.length) await db.set('reminders', list.filter((x) => !x.done || x.start > now - 864e5)).catch(() => {});
+  } finally { reminding = false; }
+}, 60e3).unref();
+
 app.get('/healthz', (_req, res) => res.type('text/plain').send('ok'));
-app.get('/api/config', (_req, res) => res.json({ languages: LANG_NAMES, maxFileMb: MAX_FILE_MB, translate: providers, tts: tts.provider, minutes: minutes.available(), mail: !!minutes.mailProvider() }));
+app.get('/api/config', (_req, res) => res.json({ languages: LANG_NAMES, maxFileMb: MAX_FILE_MB, translate: providers, tts: tts.provider, minutes: minutes.available(), mail: !!minutes.mailProvider(), zalo: zalo.available('invite') }));
 app.post('/api/rooms', (_req, res) => {
   const cap = adminSettings().maxRooms;
   if (cap > 0 && [...rooms.values()].filter((r) => r.meeting).length >= cap) return res.status(429).json({ error: 'Đã đạt số phòng họp tối đa, thử lại sau' });
@@ -247,7 +312,8 @@ async function prewarmI18n() {
 }
 
 // ================= Quản trị (/admin) =================
-const KEY_NAMES = ['GOOGLE_TRANSLATE_API_KEY', 'ANTHROPIC_API_KEY', 'ELEVENLABS_API_KEY', 'OPENAI_API_KEY', 'DEEPL_API_KEY', 'GMAIL_SCRIPT_URL', 'BREVO_API_KEY', 'RESEND_API_KEY', 'MAIL_FROM', 'ADMIN_EMAIL'];
+const KEY_NAMES = ['GOOGLE_TRANSLATE_API_KEY', 'ANTHROPIC_API_KEY', 'ELEVENLABS_API_KEY', 'OPENAI_API_KEY', 'DEEPL_API_KEY', 'GMAIL_SCRIPT_URL', 'BREVO_API_KEY', 'RESEND_API_KEY', 'MAIL_FROM', 'ADMIN_EMAIL',
+  'ZALO_ACCESS_TOKEN', 'ZALO_REFRESH_TOKEN', 'ZALO_APP_ID', 'ZALO_APP_SECRET', 'ZALO_TEMPLATE_INVITE', 'ZALO_TEMPLATE_REMIND', 'ZALO_TEMPLATE_TASK'];
 const LOCAL_HOSTS = new Set([`localhost:${PORT}`, `127.0.0.1:${PORT}`, `[::1]:${PORT}`]);
 
 // ---- Cài đặt quản trị (lưu bền vững qua db) ----
@@ -257,10 +323,16 @@ const SETTINGS_DEFAULT = {
   maxPerRoom: 0, maxRooms: 0, // 0 = không giới hạn
   invites: true, inviteDailyCap: 100,
   blocked: [], // [{ type: 'name'|'ip'|'device', value, note, ts }]
+  glossary: '', // từ điển thuật ngữ chung của công ty, áp dụng cho mọi phòng
 };
 function adminSettings() {
   const s = db.get('settings', {}) || {};
   return { ...SETTINGS_DEFAULT, ...s, notify: { ...SETTINGS_DEFAULT.notify, ...(s.notify || {}) }, blocked: Array.isArray(s.blocked) ? s.blocked : [] };
+}
+/** Bối cảnh dịch của phòng = từ điển thuật ngữ chung của công ty + bối cảnh riêng của phòng */
+function ctxFor(r) {
+  const g = (adminSettings().glossary || '').trim(), c = (r?.settings?.context || '').trim();
+  return [g && `Company glossary:\n${g}`, c].filter(Boolean).join('\n\n');
 }
 const notifyTo = () => { const s = adminSettings(); const e = (s.notifyEmail || process.env.ADMIN_EMAIL || '').trim(); return minutes.EMAIL_RE.test(e) ? e : ''; };
 /** Thông báo email cho quản trị viên theo loại sự kiện đã bật trong cài đặt */
@@ -422,10 +494,14 @@ app.post('/api/admin/keys', localOnly, (req, res) => {
   for (const [k, v] of Object.entries(set)) {
     const val = String(v || '').trim();
     if (!KEY_NAMES.includes(k) || !val) continue;
-    if (val.length > 400 || /[\s"'`]/.test(val)) return res.status(400).json({ error: `Khóa ${k} không hợp lệ (có khoảng trắng hoặc ký tự lạ)` });
+    if (val.length > (k.startsWith('ZALO_') ? 3000 : 400) || /[\s"'`]/.test(val)) return res.status(400).json({ error: `Khóa ${k} không hợp lệ (có khoảng trắng hoặc ký tự lạ)` });
     updates[k] = val;
   }
   for (const k of clear) if (KEY_NAMES.includes(k)) updates[k] = '';
+  saveKeys(updates);
+  res.json(keyStatus());
+});
+function saveKeys(updates) {
   if (db.mode() === 'supabase') {
     const saved = { ...openKeys(db.get('keys') || { iv: '', tag: '', data: '' }) };
     for (const [k, v] of Object.entries(updates)) { if (v) saved[k] = v; else delete saved[k]; }
@@ -435,8 +511,8 @@ app.post('/api/admin/keys', localOnly, (req, res) => {
   reloadKeys(); tts.reload();
   console.log(`Đã cập nhật khóa: ${Object.keys(updates).join(', ') || '(không đổi)'} · dịch nhanh ${providers.fast} · chuẩn ${providers.quality} · giọng ${tts.provider || 'trình duyệt'}`);
   if (providers.paid) setTimeout(prewarmI18n, 1000);
-  res.json(keyStatus());
-});
+}
+zalo.setTokenSaver((t) => saveKeys(t));
 // Thử khóa: dịch một câu bằng từng chế độ và tổng hợp một câu giọng đọc, đo thời gian
 app.post('/api/admin/test', localOnly, async (_req, res) => {
   const out = {};
@@ -695,6 +771,7 @@ app.post('/api/admin/settings', adminOnly, async (req, res) => {
     maxPerRoom: num(b.maxPerRoom, 0, 1000), maxRooms: num(b.maxRooms, 0, 1000),
     invites: b.invites !== false, inviteDailyCap: num(b.inviteDailyCap, 0, 100000),
     blocked: cur.blocked,
+    glossary: typeof b.glossary === 'string' ? clip(b.glossary, 8000) : cur.glossary,
   };
   try { await db.set('settings', s); } catch (e) { return res.status(500).json({ error: String(e.message).slice(0, 160) }); }
   res.json({ ...adminSettings(), mail: !!minutes.mailProvider() });
@@ -983,6 +1060,8 @@ const DID_RE = /^[a-f0-9]{24}$/;
 const REJOIN_GRACE = 90e3; // tải lại trang / rớt mạng trong 90 giây: vào lại ngay; lâu hơn hoặc bấm Rời phòng: phải được duyệt
 const ANN_TOOLS = new Set(['pen', 'hl', 'line', 'arrow', 'rect', 'ellipse', 'text', 'pin', 'area', 'fix']);
 const annFilling = new Set(); // bản dịch bù đang chạy
+const askBudget = new Map(); // phòng:uid -> số câu hỏi AI trong ngày
+const reviewing = new Set(); // tài liệu đang được AI rà
 const ANN_NOTES = new Set(['pin', 'area', 'fix']); // bình luận có số thứ tự, trả lời, trạng thái
 const isAnnFile = (f) => !!f && (/^image\//.test(f.mime || '') || /pdf/.test(f.mime || '') || /\.pdf$/i.test(f.name || ''));
 
@@ -1243,7 +1322,10 @@ io.on('connection', (socket) => {
       users: [...R.users.values()].map(strip),
       messages: msgs, annotations: ann,
       room: publicRoom(r),
-      meeting: { id: ms.id, startedAt: ms.startedAt, endsAt: ms.endsAt || 0, limitMin: ms.limitMin || 0, mkey: mkeyFor(ms.id, uid), minutes: !!minutes.available(), mail: !!minutes.mailProvider() },
+      meeting: { id: ms.id, startedAt: ms.startedAt, endsAt: ms.endsAt || 0, limitMin: ms.limitMin || 0, mkey: mkeyFor(ms.id, uid), minutes: !!minutes.available(), mail: !!minutes.mailProvider(), zalo: zalo.available('task') },
+      tasks: r.tasks || [],
+      // vào trễ: cuộc họp đã bắt đầu hơn 2 phút và đã có trao đổi -> gợi ý tóm tắt
+      late: minutes.available() && me.joinedAt - ms.startedAt > 120e3 && minutes.timeline(ms, r.messages).filter((l) => l.ts < me.joinedAt).length >= 3 ? Math.round((me.joinedAt - ms.startedAt) / 60e3) : 0,
       lobby: isMod(me) ? [...R.waiting.values()].map(({ id: wid, name: n, lang: l, ts, rejoin: rj }) => ({ id: wid, name: n, lang: l, ts, rejoin: rj })) : [],
     });
   });
@@ -1355,7 +1437,7 @@ io.on('connection', (socket) => {
   });
   // Dịch nhanh trước (hiện ngay), rồi thay bằng bản dịch chất lượng cao khi có
   function translateMsg(m) {
-    const ctx = room.settings.context;
+    const ctx = ctxFor(room);
     const twoStep = providers.fast !== providers.quality;
     for (const to of targetLangs(roomId, m.lang, m.dm)) {
       let qDone = false;
@@ -1410,9 +1492,108 @@ io.on('connection', (socket) => {
     catch (e) { ack({ error: e.code || 'fail', detail: e.code ? undefined : String(e.message).slice(0, 200) }); }
   });
 
+
+  // ---------- Vào trễ: AI tóm tắt phần đã diễn ra ----------
+  socket.on('catchup', async (_x, ack) => {
+    if (!me || typeof ack !== 'function') return;
+    const ms = room.meeting; if (!ms) return ack({ error: 'nomeeting' });
+    ms.catchups ||= {};
+    const until = me.joinedAt;
+    const n = minutes.timeline(ms, room.messages).filter((l) => l.ts <= until).length;
+    const key = `${me.lang}:${n}`;
+    if (ms.catchups[key]) return ack({ text: ms.catchups[key] });
+    try {
+      const r = await minutes.catchup({ session: ms, messages: room.messages, title: room.title, lang: me.lang, until });
+      ms.catchups = { [key]: r.text }; bump('ai');
+      ack({ text: r.text });
+    } catch (e) { if (!e.code) console.log(`Tóm tắt vào trễ lỗi: ${String(e.message).slice(0, 300)}`); ack({ error: e.code || 'fail' }); }
+  });
+
+  // ---------- Hỏi AI về các cuộc họp của phòng ----------
+  socket.on('ask-ai', async ({ q } = {}, ack) => {
+    if (!me || typeof ack !== 'function') return;
+    const question = clip(q, 500).trim(); if (!question) return ack({ error: 'empty' });
+    if (!minutes.available()) return ack({ error: 'noai' });
+    const day = today(), bk = `${roomId}:${me.uid}`, b = askBudget.get(bk) || { n: 0, day };
+    if (b.day !== day) { b.n = 0; b.day = day; }
+    if (++b.n > 60) return ack({ error: 'limit' });
+    askBudget.set(bk, b);
+    const fake = { startedAt: 0, speech: room.meeting?.speech || [] };
+    const history = minutes.timeline(fake, room.messages.filter((m) => !m.dm || m.dm.includes(me.uid))).slice(-700);
+    const notes = [];
+    for (const [msgId, list] of Object.entries(room.annotations || {})) {
+      const f = room.messages.find((m) => m.id === msgId); if (!f || f.deleted || !canSee(f, me)) continue;
+      for (const sh of list) if (sh.text && ['pin', 'area', 'fix'].includes(sh.tool)) notes.push(`[${f.file?.name}] #${sh.n} ${sh.name}${sh.tool === 'fix' ? ` (suggested edit, ${sh.status})` : ''}: ${sh.text}${(sh.replies || []).map((r) => ` / ${r.name}: ${r.text}`).join('')}`);
+    }
+    const mn = room.meeting?.minutes?.[me.lang] || Object.values(room.meeting?.minutes || {})[0];
+    const md = mn?.ai ? mn.data : null;
+    const minutesText = md ? [md.summary, ...(md.decisions || []).map((x) => `Decision: ${x}`), ...(md.tasks || []).map((x) => `Task: ${x.task} — ${x.owner || 'unassigned'} ${x.deadline || ''}`)].join('\n') : '';
+    const taskText = (room.tasks || []).map((x) => `Action item: ${x.task} — owner ${x.owner || 'unassigned'}, due ${x.deadline || (x.dueAt ? new Date(x.dueAt).toISOString().slice(0, 10) : 'none')}, ${x.done ? 'done' : 'open'}`).join('\n');
+    try {
+      const text = await minutes.ask({ question, lang: me.lang, title: room.title, tz: room.meeting?.tz, history, notes: notes.slice(-150).join('\n'), minutesText: [minutesText, taskText].filter(Boolean).join('\n') });
+      bump('ai'); ack({ text });
+    } catch (e) { if (!e.code) console.log(`Hỏi AI lỗi: ${String(e.message).slice(0, 300)}`); ack({ error: e.code || 'fail' }); }
+  });
+
+  // ---------- Việc cần làm (từ biên bản), nhắc qua email / Zalo ----------
+  const emitTasks = () => { saveRoom(room); io.to(roomId).emit('tasks', room.tasks); };
+  const cleanTask = (x, cur = {}) => ({
+    ...cur,
+    task: x.task !== undefined ? clip(x.task, 300).trim() : cur.task,
+    owner: x.owner !== undefined ? clip(x.owner, 60).trim() : cur.owner || '',
+    deadline: x.deadline !== undefined ? clip(x.deadline, 60).trim() : cur.deadline || '',
+    dueAt: x.due !== undefined ? (dueFromDate(String(x.due)) || 0) : cur.dueAt || 0,
+    email: x.email !== undefined ? (minutes.EMAIL_RE.test(String(x.email).trim()) ? String(x.email).trim().toLowerCase() : '') : cur.email || '',
+    phone: x.phone !== undefined ? zalo.normPhone(x.phone) : cur.phone || '',
+  });
+  socket.on('tasks-from-minutes', async (_x, ack) => {
+    if (!me || !isMod(me)) return ack?.({ error: 'forbidden' });
+    try {
+      const { minutes: mn } = await liveMinutes(room, me.lang, false);
+      const list = mn?.data?.tasks || [];
+      room.tasks ||= [];
+      let added = 0;
+      for (const x of list) {
+        if (!x.task || room.tasks.some((y) => y.task.toLowerCase() === x.task.toLowerCase())) continue;
+        const who = Object.entries(room.meeting?.participants || {}).find(([, p]) => p.name === x.owner);
+        room.tasks.push({ id: rid(6), ...cleanTask({ task: x.task, owner: x.owner, deadline: x.deadline, due: x.due_date }), ownerUid: who?.[0] || null, done: false, ts: Date.now(), by: me.name, meetingId: room.meeting?.id || null });
+        added++;
+      }
+      if (room.tasks.length > 200) room.tasks = room.tasks.slice(-200);
+      emitTasks(); ack?.({ ok: true, added });
+    } catch (e) { ack?.({ error: e.code || 'fail' }); }
+  });
+  socket.on('task-add', (x = {}, ack) => {
+    if (!me || !isMod(me)) return ack?.({ error: 'forbidden' });
+    const tk = { id: rid(6), ...cleanTask(x), done: false, ts: Date.now(), by: me.name };
+    if (!tk.task) return ack?.({ error: 'empty' });
+    (room.tasks ||= []).push(tk); emitTasks(); ack?.({ ok: true, id: tk.id });
+  });
+  socket.on('task-update', (x = {}, ack) => {
+    const tk = me && (room.tasks || []).find((y) => y.id === x.id); if (!tk) return ack?.({ error: 'notfound' });
+    const mine = tk.ownerUid ? tk.ownerUid === me.uid : tk.owner && tk.owner === me.name;
+    if (!isMod(me) && !mine) return ack?.({ error: 'forbidden' });
+    if (typeof x.done === 'boolean') { tk.done = x.done; tk.doneBy = x.done ? me.name : null; tk.doneAt = x.done ? Date.now() : null; }
+    if (isMod(me)) {
+      const before = tk.dueAt;
+      Object.assign(tk, cleanTask(x, tk));
+      if (tk.dueAt !== before) { tk.remindedAt = null; tk.overdueAt = null; }
+    }
+    emitTasks(); ack?.({ ok: true });
+  });
+  socket.on('task-del', ({ id } = {}) => {
+    if (!me || !isMod(me)) return;
+    room.tasks = (room.tasks || []).filter((y) => y.id !== id); emitTasks();
+  });
+  socket.on('task-remind', async ({ id } = {}, ack) => {
+    const tk = me && isMod(me) && (room.tasks || []).find((y) => y.id === id); if (!tk) return ack?.({ error: 'forbidden' });
+    if (!tk.email && !tk.phone) return ack?.({ error: 'nocontact' });
+    ack?.((await remindTask(room, tk, tk.dueAt && Date.now() > tk.dueAt)) ? { ok: true } : { error: 'fail' });
+  });
+
   socket.on('translate', async ({ text, from, to } = {}, ack) => {
     if (!me) return;
-    try { ack?.({ text: await translate(clip(text, 4000), validLang(from), validLang(to), { mode: 'quality', context: room.settings.context }) }); }
+    try { ack?.({ text: await translate(clip(text, 4000), validLang(from), validLang(to), { mode: 'quality', context: ctxFor(room) }) }); }
     catch (e) { ack?.({ error: e.message }); }
   });
 
@@ -1435,7 +1616,7 @@ io.on('connection', (socket) => {
       target.translations ||= {};
       if (target.translations[to] || annFilling.has(`${target.id || s.id}:${to}`)) return;
       const key = `${target.id || s.id}:${to}`; annFilling.add(key);
-      translate(target.text, target.lang, to, { mode: 'quality', context: room.settings.context })
+      translate(target.text, target.lang, to, { mode: 'quality', context: ctxFor(room) })
         .then((tr) => { target.translations[to] = tr; saveRoom(room); emitFor(roomId, m, 'ann-tr', { msgId: m.id, id: s.id, rid, lang: to, text: tr }); })
         .catch(() => {}).finally(() => annFilling.delete(key));
     };
@@ -1473,7 +1654,7 @@ io.on('connection', (socket) => {
   });
   const annTranslate = (m, s, target, rid) => {
     for (const to of targetLangs(roomId, target.lang, m.dm)) {
-      translate(target.text, target.lang, to, { mode: 'quality', context: room.settings.context })
+      translate(target.text, target.lang, to, { mode: 'quality', context: ctxFor(room) })
         .then((tr) => { target.translations[to] = tr; saveRoom(room); emitFor(roomId, m, 'ann-tr', { msgId: m.id, id: s.id, rid, lang: to, text: tr }); })
         .catch(() => {});
     }
@@ -1503,6 +1684,86 @@ io.on('connection', (socket) => {
     if (s.tool === 'fix' && owner && ['open', 'accepted', 'rejected'].includes(status)) { s.status = status; s.resolved = status !== 'open'; s.resolvedBy = status !== 'open' ? me.name : null; }
     saveRoom(room);
     emitFor(roomId, m, 'ann-updated', { msgId, shape: s });
+  });
+
+  // ---------- AI rà tài liệu: tạo góp ý trên bảng trắng ----------
+  socket.on('ann-ai-review', async ({ msgId, lines, focus } = {}, ack) => {
+    const m = annMsg(msgId); if (!m) return ack?.({ error: 'notfound' });
+    if (room.settings.allowAnnotate === false && !isMod(me) && m.uid !== me.uid) return ack?.({ error: 'noAnnotate' });
+    if (!minutes.available()) return ack?.({ error: 'noai' });
+    if (reviewing.has(msgId)) return ack?.({ error: 'busy' });
+    const L = (Array.isArray(lines) ? lines : []).slice(0, 1500).map((l) => ({
+      page: num(l.page, 1, 300), text: clip(l.text, 400).trim(),
+      x: num(l.x, -1e5, 1e5), y: num(l.y, -1e5, 1e6), w: num(l.w, 0, 1e5), h: num(l.h, 0, 1e4),
+    })).filter((l) => l.text);
+    if (!L.length) return ack?.({ error: 'notext' });
+    reviewing.add(msgId);
+    io.to(annRoom(msgId)).emit('ann-ai', { msgId, busy: true, by: me.name });
+    try {
+      const items = await minutes.reviewDoc({ lines: L, lang: me.lang, focus: clip(focus, 300), glossary: adminSettings().glossary });
+      bump('ai');
+      const list = (room.annotations[msgId] ||= []);
+      let n = list.filter((x) => ANN_NOTES.has(x.tool)).reduce((a, x) => Math.max(a, x.n || 0), 0);
+      const added = [];
+      for (const it of items) {
+        if (list.length >= 600) break;
+        const l = L[it.line];
+        const fix = it.kind === 'fix' && it.replacement.trim();
+        const pad = 3;
+        const s = {
+          id: rid(5), tool: fix ? 'fix' : 'area', uid: 'ai', name: 'PolyMeet AI', ai: true, ts: Date.now(), color: '#7c4dff', w: 2,
+          pts: [l.x - pad, l.y - pad, l.x + l.w + pad, l.y + l.h + pad].map((v) => Math.round(v * 10) / 10),
+          text: clip(fix ? it.replacement : it.comment, 1000).trim(), lang: fix ? m.lang || me.lang : me.lang, translations: {},
+          n: ++n, replies: [], resolved: false,
+        };
+        if (fix) {
+          s.status = 'open';
+          s.replies.push({ id: rid(5), uid: 'ai', name: 'PolyMeet AI', color: '#7c4dff', text: clip(it.comment, 1000), lang: me.lang, translations: {}, ts: Date.now() });
+        }
+        list.push(s); added.push(s);
+        emitFor(roomId, m, 'ann-added', { msgId, shape: s });
+      }
+      saveRoom(room);
+      for (const s of added) { if (!s.ai || s.tool !== 'fix') annTranslate(m, s, s, null); for (const r of s.replies) annTranslate(m, s, r, r.id); }
+      ack?.({ ok: true, n: added.length });
+    } catch (e) { if (!e.code) console.log(`AI rà tài liệu lỗi: ${String(e.message).slice(0, 300)}`); ack?.({ error: e.code || 'fail' }); }
+    finally { reviewing.delete(msgId); io.to(annRoom(msgId)).emit('ann-ai', { msgId, busy: false }); }
+  });
+
+  // ---------- Xuất bản PDF đã áp dụng các đề xuất sửa được chấp nhận ----------
+  socket.on('ann-revise', async ({ msgId } = {}, ack) => {
+    const m = annMsg(msgId); if (!m) return ack?.({ error: 'notfound' });
+    if (!isMod(me) && m.uid !== me.uid) return ack?.({ error: 'forbidden' });
+    if (!/pdf/.test(m.file.mime || '') && !/\.pdf$/i.test(m.file.name || '')) return ack?.({ error: 'notpdf' });
+    const fixes = (room.annotations[msgId] || []).filter((x) => x.tool === 'fix' && x.status === 'accepted').sort((a, b) => a.n - b.n);
+    if (!fixes.length) return ack?.({ error: 'nofix' });
+    const src = path.join(UPLOAD_DIR, path.basename(m.file.url));
+    if (!fs.existsSync(src)) return ack?.({ error: 'gone' });
+    const vi = me.lang === 'vi';
+    const rootId = m.file.rev?.of || m.id;
+    const ver = room.messages.filter((x) => x.file?.rev?.of === rootId && !x.deleted).length + 2;
+    try {
+      const { bytes, marks, applied } = await applyFixes(src, fixes, {
+        title: vi ? `Tổng hợp thay đổi — bản ${ver}` : `Summary of changes — version ${ver}`,
+        sub: vi ? `Bản này áp dụng ${fixes.length} đề xuất sửa đã được chấp nhận trên bảng trắng PolyMeet (${new Date().toLocaleString('vi-VN', { timeZone: 'Asia/Ho_Chi_Minh' })}). Chỗ đã sửa có vạch cam ở lề trái kèm số đề xuất.` : `This version applies ${fixes.length} accepted suggested edits from the PolyMeet whiteboard (${new Date().toUTCString()}). Edited spots have an orange bar in the left margin with the suggestion number.`,
+        no: vi ? 'Số' : 'No.', page: vi ? 'Trang' : 'Page', by: vi ? 'Người đề xuất' : 'Suggested by', text: vi ? 'Nội dung sau khi sửa' : 'New text',
+        source: `PolyMeet · ${m.file.name}`,
+      });
+      const base = m.file.name.replace(/(\s*\(v\d+\))?\.pdf$/i, '');
+      const fname = `${Date.now()}-${rid(8)}.pdf`;
+      fs.writeFileSync(path.join(UPLOAD_DIR, fname), bytes);
+      const nm = {
+        id: rid(), cid: null, type: 'file', ts: Date.now(), from: me.id, uid: me.uid, name: me.name, color: me.color, lang: me.lang,
+        text: '', replyTo: m.id, mentions: [], translations: {}, reactions: {},
+        file: { url: `/uploads/${fname}`, name: clip(`${base} (v${ver}).pdf`, 200), size: bytes.length, mime: 'application/pdf', rev: { of: rootId, prev: m.id, v: ver, n: fixes.length, applied, marks } },
+      };
+      if (m.dm) { nm.dm = m.dm; nm.toName = m.toName; }
+      room.messages.push(nm);
+      if (room.messages.length > 1000) room.messages.shift();
+      saveRoom(room);
+      emitFor(roomId, nm, 'chat', nm);
+      ack?.({ ok: true, id: nm.id, applied, total: fixes.length });
+    } catch (e) { console.log(`Xuất PDF đã sửa lỗi: ${String(e.message).slice(0, 200)}`); ack?.({ error: 'fail' }); }
   });
   socket.on('ann-del', ({ msgId, id } = {}) => {
     const m = annMsg(msgId); if (!m) return;
@@ -1536,7 +1797,7 @@ io.on('connection', (socket) => {
     const payload = { from: me.id, name: me.name, color: me.color, srcLang: me.lang, voice: me.voice, seg: clip(seg, 40), final: !!final, v: Number(v) || 0 };
     io.to(roomId).emit('caption', { ...payload, text });
     if (final && room.meeting) { room.meeting.speech.push({ ts: Date.now(), name: me.name, uid: me.uid, lang: me.lang, text }); if (room.meeting.speech.length > 5000) room.meeting.speech.shift(); saveRoom(room); }
-    const ctx = room.settings.context;
+    const ctx = ctxFor(room);
     for (const to of targetLangs(roomId, me.lang)) {
       if (!final) { interim(to, payload, text, ctx); continue; }
       const st = itr.get(to); if (st?.next?.payload.seg === payload.seg) st.next = null;

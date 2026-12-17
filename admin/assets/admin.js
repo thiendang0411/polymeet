@@ -127,6 +127,7 @@ const ROUTES = {
   phong: ['Chi tiết cuộc họp', viewRoom],
   'lich-su': ['Lịch sử họp', viewHistory],
   'thong-ke': ['Thống kê', viewStats],
+  'thuat-ngu': ['Từ điển thuật ngữ', viewGlossary],
   'gioi-han': ['Chặn & giới hạn', viewLimits],
   'thong-bao': ['Email & thông báo', viewNotify],
   'khoa-api': ['Khóa API', viewKeys],
@@ -666,6 +667,27 @@ async function saveSettings(patch, ok = 'Đã lưu cài đặt') {
   return act(() => api('/api/admin/settings', { ...cur, ...patch, notify: { ...cur.notify, ...(patch.notify || {}) } }), ok);
 }
 
+// ================= Từ điển thuật ngữ chung =================
+function viewGlossary(main) {
+  main.innerHTML = `<div class="ph"><div><h1>Từ điển thuật ngữ</h1><p>Tên sản phẩm, tên riêng và thuật ngữ của công ty. Áp dụng cho mọi phòng họp: bản dịch chat, lời nói, góp ý tài liệu và AI rà tài liệu.</p></div></div>
+  <div class="grid2">
+    <form class="card" id="gl"><div class="card-h"><h2>Danh sách thuật ngữ</h2><span class="sub" id="glc"></span></div><div class="card-b">
+      <label class="field"><span>Mỗi dòng một thuật ngữ</span><textarea name="glossary" rows="16" maxlength="8000" spellcheck="false" placeholder="PolyMeet = giữ nguyên, không dịch&#10;Gói Vàng = Gold Plan (EN) / ゴールドプラン (JA)&#10;HĐKT = hợp đồng kinh tế = economic contract&#10;C/O = giấy chứng nhận xuất xứ = certificate of origin"></textarea>
+      <small>Gợi ý cách viết: <b>thuật ngữ = cách dịch</b>, hoặc <b>tên = giữ nguyên</b>. Có thể ghi cách dịch riêng cho từng ngôn ngữ.</small></label>
+      <button class="btn primary" type="submit">Lưu từ điển</button></div></form>
+    <div class="card"><div class="card-h"><h2>Hoạt động thế nào</h2></div><div class="card-b">
+      <p>Từ điển được gửi kèm mỗi lần AI (Claude) dịch, nên tên sản phẩm và thuật ngữ được dịch thống nhất trong mọi cuộc họp.</p>
+      <p>Mỗi phòng vẫn có thể thêm bối cảnh riêng ở <b>Cài đặt phòng</b>; bối cảnh phòng được dùng cùng với từ điển này.</p>
+      <p class="hint">Chỉ áp dụng khi có khóa Claude. Các dịch vụ dịch khác (Google, DeepL) không đọc được từ điển.</p>
+    </div></div>
+  </div>`;
+  const f = $('#gl');
+  const count = () => { $('#glc').textContent = `${f.glossary.value.split('\n').filter((x) => x.trim()).length} thuật ngữ`; };
+  api('/api/admin/settings').then((s) => { f.glossary.value = s.glossary || ''; count(); }).catch((e) => toast(e.message, 'bad'));
+  f.glossary.oninput = count;
+  f.onsubmit = (e) => { e.preventDefault(); saveSettings({ glossary: f.glossary.value }, 'Đã lưu từ điển'); };
+}
+
 // ================= Chặn & giới hạn =================
 function viewLimits(main) {
   main.innerHTML = `<div class="ph"><div><h1>Chặn &amp; giới hạn</h1><p>Giới hạn thời lượng, số người và chặn người không mong muốn trên toàn hệ thống.</p></div></div>
@@ -760,6 +782,15 @@ const KEY_GROUPS = [
     ['BREVO_API_KEY', 'Brevo', 'Dịch vụ gửi email thay thế (miễn phí 300 thư/ngày).', 'https://app.brevo.com/settings/keys/api'],
     ['RESEND_API_KEY', 'Resend', 'Dịch vụ gửi email thay thế (cần xác minh tên miền).', 'https://resend.com/api-keys'],
     ['MAIL_FROM', 'Địa chỉ người gửi', 'Email người gửi đã xác minh trong Brevo hoặc Resend. Không cần khi dùng Gmail script.', 'https://app.brevo.com/senders/list'],
+  ]],
+  ['Zalo (mời họp, nhắc lịch, nhắc việc)', [
+    ['ZALO_ACCESS_TOKEN', 'Access token của OA', 'Token của Zalo Official Account doanh nghiệp, lấy trong trang Zalo for Developers. Cần OA đã xác thực và đăng ký dịch vụ ZNS.', 'https://developers.zalo.me/'],
+    ['ZALO_TEMPLATE_INVITE', 'Mã mẫu tin mời họp', 'Mã mẫu ZNS đã được Zalo duyệt. Tham số mẫu đặt tên: title, time, link.', 'https://account.zalo.cloud/'],
+    ['ZALO_TEMPLATE_REMIND', 'Mã mẫu tin nhắc lịch', 'Tham số: title, time, link. Mẫu mời họp hoặc nhắc việc nào để trống sẽ dùng chung mã này.', ''],
+    ['ZALO_TEMPLATE_TASK', 'Mã mẫu tin nhắc việc', 'Tham số: name, task, deadline, title, link.', ''],
+    ['ZALO_APP_ID', 'App ID (tự làm mới token)', 'Tùy chọn. Có App ID, Secret và Refresh token thì hệ thống tự xin token mới khi token cũ hết hạn (khoảng 25 giờ).', ''],
+    ['ZALO_APP_SECRET', 'App secret', 'Tùy chọn, đi cùng App ID.', ''],
+    ['ZALO_REFRESH_TOKEN', 'Refresh token', 'Tùy chọn, đi cùng App ID.', ''],
   ]],
   ['Lưu trữ', [
     ['ADMIN_EMAIL', 'Email lưu trữ', 'Mỗi cuộc họp kết thúc, gửi bản lưu toàn bộ chat và biên bản về địa chỉ này.', ''],
