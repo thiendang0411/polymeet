@@ -90,11 +90,17 @@ function showMenu(anchor, items, onPick) {
   const m = document.createElement('div');
   m.className = 'menu';
   m.innerHTML = items.map((it) => (it === '-' ? '<hr>' : `<button type="button" data-k="${esc(it[0])}" class="${it[2] || ''}">${esc(it[1])}</button>`)).join('');
-  anchor.parentElement.append(m);
+  document.body.append(m);
+  const r = anchor.getBoundingClientRect(), mh = m.offsetHeight, mw = m.offsetWidth;
+  const left = Math.max(8, Math.min(r.right - mw, innerWidth - mw - 8));
+  const top = r.bottom + 4 + mh > innerHeight - 8 && r.top - 4 - mh > 8 ? r.top - 4 - mh : Math.min(r.bottom + 4, innerHeight - mh - 8);
+  m.style.left = left + 'px'; m.style.top = Math.max(8, top) + 'px';
   openMenu = m; UI.busy++;
   m.onclick = (e) => { const b = e.target.closest('button[data-k]'); if (!b) return; e.stopPropagation(); closeMenu(); onPick(b.dataset.k); };
 }
 document.addEventListener('click', (e) => { if (openMenu && !e.target.closest('.menu') && !e.target.closest('[data-menu]')) closeMenu(); });
+addEventListener('scroll', (e) => { if (openMenu && !openMenu.contains(e.target)) closeMenu(); }, true);
+addEventListener('resize', closeMenu);
 
 // ---------- Tự cập nhật ----------
 const setLive = (on) => $('#liveDot').classList.toggle('on', on);
@@ -361,7 +367,7 @@ function viewRoom(main, [id, tab0]) {
       ${d.users.map((u) => `<tr>
         <td><div class="person"><span class="av" style="background:${esc(u.color || '#64748b')}">${esc(initials(u.name))}</span><div class="cell-title"><b>${esc(u.name)}</b><small>${ROLE[u.role] || u.role}</small></div></div></td>
         <td class="hide-sm">${esc(LN(u.lang))}</td>
-        <td><div class="st">${u.inCall ? `<span class="${u.micLocked ? 'lock' : u.mic ? 'on' : ''}">${u.micLocked ? 'Mic bị khóa' : u.mic ? 'Mic bật' : 'Mic tắt'}</span><span class="${u.cam ? 'on' : ''}">${u.cam ? 'Camera bật' : 'Camera tắt'}</span>${u.screen ? '<span class="on">Đang chia sẻ</span>' : ''}` : '<span>Chỉ trò chuyện</span>'}${u.hand ? '<span class="hand">Giơ tay</span>' : ''}${d.spotlight === u.uid ? '<span class="on">Đang được ghim</span>' : ''}</div></td>
+        <td><div class="st">${u.inCall ? `<span class="${u.micLocked ? 'lock' : u.mic ? 'on' : ''}">${u.micLocked ? 'Mic bị khóa' : u.mic ? 'Mic bật' : 'Mic tắt'}</span><span class="${u.cam ? 'on' : ''}">${u.cam ? 'Camera bật' : 'Camera tắt'}</span>${u.screen ? '<span class="on">Đang chia sẻ</span>' : ''}` : `<span>Chỉ trò chuyện</span>${u.micLocked ? '<span class="lock">Mic bị khóa</span>' : ''}`}${u.hand ? '<span class="hand">Giơ tay</span>' : ''}${d.spotlight === u.uid ? '<span class="on">Đang được ghim</span>' : ''}</div></td>
         <td class="hide-sm">${fmtTime(u.joinedAt)} <small class="hint">· ${dur(now - u.joinedAt)}</small></td>
         <td class="hide-sm"><small class="mono">${esc(u.did ? u.did.slice(0, 8) : '—')} · ${esc(u.ip || '—')}</small></td>
         <td class="r"><span class="menu-anchor"><button class="btn sm" data-menu="user" data-id="${esc(u.id)}">Thao tác ▾</button></span></td></tr>`).join('')}

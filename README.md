@@ -1,4 +1,4 @@
-> **Điền khóa API:** mở http://localhost:3000/admin trên máy chạy server (hoặc Cài đặt → 🔑 Điền khóa API). Khóa lưu vào `.env` và áp dụng ngay, không cần khởi động lại. Trang này bị chặn khi truy cập qua link công khai.
+> **Điền khóa API:** mở `/admin` → mục **Khóa API** (đăng nhập quản trị; trên máy chạy server thì vào thẳng). Khóa được lưu lại và áp dụng ngay, không cần khởi động lại.
 
 # PolyMeet — Họp & chat quốc tế, phiên dịch tức thì, giọng đọc AI
 
@@ -44,14 +44,17 @@ Tuỳ chọn khác:
 - Chat tự dịch (xem bản gốc), trả lời, ghim, thả cảm xúc, @nhắc tên, tìm kiếm, gửi file/ảnh/tin nhắn thoại
 - **Biên bản AI** (tab Biên bản): Claude tóm tắt nội dung chat và lời nói, rút ra kết luận, phân công việc cho từng thành viên (người thực hiện, thời hạn, mức ưu tiên); tải file **Word** theo thể thức văn bản hành chính (A4, lề 2/2/3/1,5 cm, Times New Roman, quốc hiệu, bảng phân công, chữ ký). Model mặc định `claude-opus-5-5` (`MINUTES_MODEL`)
 - **Gửi biên bản qua email**: khi rời phòng hoặc khi chủ phòng bấm *Kết thúc cuộc họp cho mọi người*, mỗi người được hỏi có muốn nhận biên bản qua email; biên bản (kèm file Word, theo ngôn ngữ của người nhận) được gửi khi cuộc họp kết thúc
-- **Trang quản trị** (`/admin/dashboard`): tài khoản gốc `admin`/`admin` **bắt buộc đổi mật khẩu ngay lần đầu**. Gồm:
-  - **Bảng điều khiển trực tiếp**: xem mọi cuộc họp đang diễn ra, số người, thời gian còn lại; gia hạn, khoá, kết thúc từ xa; **theo dõi ngầm** (xem chat, phụ đề, danh sách người theo thời gian thực mà không hiển thị với người trong phòng — chỉ dùng cho quản trị, tuân thủ quy định pháp luật về quyền riêng tư).
-  - **Giới hạn thời lượng họp**: đặt số phút mặc định; cảnh báo trước khi hết giờ và 1 phút cuối; chủ phòng hoặc quản trị gia hạn (+15/+30′); tự kết thúc nếu không gia hạn.
-  - **Thông báo email** cho quản trị khi cuộc họp bắt đầu / kết thúc / hết giờ / có người bị mời ra / bị chặn (bật tắt từng loại).
-  - **Thống kê**: số cuộc họp, biên bản AI, email đã gửi, lưu trữ theo ngày.
-  - **Chặn & giới hạn**: chặn theo tên / thiết bị / IP; số người tối đa mỗi phòng; số phòng họp cùng lúc tối đa.
+- **Trang quản trị** (`/admin`): tài khoản gốc `admin`/`admin` **bắt buộc đổi mật khẩu ngay lần đầu**. Thanh menu bên trái gồm:
+  - **Tổng quan**: số cuộc họp đang diễn ra, số người, người đang chờ duyệt, các việc cần chú ý; tạo phòng họp mới.
+  - **Cuộc họp** → **Quản lý** từng phòng: đồng hồ và thời lượng (gia hạn +15/+30/+60′, đặt tổng thời lượng); **người tham gia** (tắt/khóa mic, tắt camera, dừng chia sẻ, ghim, đồng chủ phòng, mời ra, chặn theo thiết bị/IP/tên); **phòng chờ** (duyệt, từ chối, chặn); **trò chuyện** kể cả tin riêng, xóa tin; **lời nói** đã nhận dạng; **thành viên**; **cài đặt phòng** (tên, bối cảnh dịch, 7 quyền). Gửi thông báo hiện lên màn hình mọi người, vào phòng với quyền chủ phòng, khóa, kết thúc, xóa phòng. Người trong phòng không thấy quản trị đang xem (chỉ dùng đúng quy định pháp luật về quyền riêng tư).
+  - **Lịch sử họp**: toàn bộ chat (cả tin riêng), lời nói và biên bản của các cuộc họp đã kết thúc; tìm theo nội dung, ngày; tải Word / .txt; xóa.
+  - **Thống kê**: số cuộc họp, biên bản AI, email đã gửi theo 7/30/90 ngày.
+  - **Chặn & giới hạn**: thời lượng mặc định, báo trước khi hết giờ, số người tối đa mỗi phòng, số cuộc họp cùng lúc; danh sách chặn theo tên / thiết bị / IP.
+  - **Email & thông báo**: email nhận thông báo khi cuộc họp bắt đầu / kết thúc / hết giờ / có người bị mời ra / bị chặn; gửi thử; hướng dẫn gửi bằng Gmail.
+  - **Khóa API**: đủ 10 khóa chia nhóm (dịch thuật, giọng đọc, email, lưu trữ), có nút kiểm tra.
+  - **Tài khoản**: đổi tên đăng nhập, mật khẩu, đăng xuất.
 - **Chủ phòng gửi lịch họp qua email**: nút *Gửi lịch họp qua email* trong phòng — gửi cho thành viên liên kết phòng kèm tệp lịch `.ics` (nhắc trước 10 phút).
-- **Lịch sử cuộc họp** (`/admin/history`): lưu toàn bộ chat (cả tin riêng), lời nói và biên bản của mọi cuộc họp đã kết thúc; tìm theo nội dung, người, ngày; tải Word / .txt; **xoá** cuộc họp. Đặt `ADMIN_EMAIL` để mỗi cuộc họp còn được gửi bản lưu (Word + .txt + .json) về email quản trị
+- **Lưu cuộc họp về email**: đặt email nhận ở mục *Email & thông báo* (hoặc biến `ADMIN_EMAIL`) để mỗi cuộc họp kết thúc được gửi bản lưu (Word + .txt + .json)
 - Số tin chưa đọc hiện trên tiêu đề và biểu tượng tab trình duyệt
 - Giao diện Glassmorphism, tab trượt, hiệu ứng chuyển màn hình
 
