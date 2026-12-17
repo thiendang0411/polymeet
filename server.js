@@ -1060,6 +1060,55 @@ const DID_RE = /^[a-f0-9]{24}$/;
 const REJOIN_GRACE = 90e3; // tải lại trang / rớt mạng trong 90 giây: vào lại ngay; lâu hơn hoặc bấm Rời phòng: phải được duyệt
 const ANN_TOOLS = new Set(['pen', 'hl', 'line', 'arrow', 'rect', 'ellipse', 'text', 'pin', 'area', 'fix']);
 const annFilling = new Set(); // bản dịch bù đang chạy
+// ---------- Sửa chung file Word / Excel ----------
+const docedit = require('./docedit');
+const { parse: parseHtml } = require('node-html-parser');
+const DOCS_DIR = path.join(DATA_DIR, 'docs');
+fs.mkdirSync(DOCS_DIR, { recursive: true });
+const docs = new Map(); // `${roomId}:${msgId}` -> { state, loading, timer }
+const docFile = (key) => path.join(DOCS_DIR, `${key.replace(/[^\w-]/g, '_')}.json`);
+function docSaveLater(key) {
+  const d = docs.get(key); if (!d) return;
+  clearTimeout(d.timer);
+  d.timer = setTimeout(() => { try { fs.writeFileSync(docFile(key), JSON.stringify(d.state)); } catch {} }, 1500);
+}
+async function docGet(key, m) {
+  let d = docs.get(key);
+  if (d?.state) return d.state;
+  if (d?.loading) return d.loading;
+  d = { state: null }; docs.set(key, d);
+  d.loading = (async () => {
+    try { if (fs.existsSync(docFile(key))) { d.state = JSON.parse(fs.readFileSync(docFile(key), 'utf8')); return d.state; } } catch {}
+    const src = path.join(UPLOAD_DIR, path.basename(m.file.url));
+    if (!fs.existsSync(src)) throw Object.assign(new Error('gone'), { code: 'gone' });
+    d.state = await docedit.load(src, m.file);
+    return d.state;
+  })();
+  try { return await d.loading; } catch (e) { docs.delete(key); throw e; } finally { d.loading = null; }
+}
+// chỉ giữ thẻ và thuộc tính an toàn trong đoạn văn Word gửi lên
+const DOC_TAGS = new Set(['p', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'ul', 'ol', 'li', 'table', 'thead', 'tbody', 'tr', 'td', 'th', 'b', 'strong', 'i', 'em', 'u', 's', 'strike', 'del', 'sup', 'sub', 'a', 'br', 'span', 'blockquote', 'hr', 'div', 'font']);
+function cleanHtml(html) {
+  const root = parseHtml(`<div>${String(html).slice(0, 200000)}</div>`);
+  const walk = (n) => {
+    for (const c of [...n.childNodes]) {
+      if (c.nodeType === 8) { c.remove(); continue; }
+      if (c.nodeType !== 1) continue;
+      const tag = c.rawTagName?.toLowerCase();
+      if (!DOC_TAGS.has(tag)) { if (/^(script|style|iframe|object|embed|svg|math|img|video|audio|form|input|button|textarea|select|link|meta)$/.test(tag)) c.remove(); else { walk(c); c.replaceWith(...c.childNodes); } continue; }
+      const keep = {};
+      const st = (c.getAttribute('style') || '').split(';').map((x) => x.trim()).filter((x) => /^(text-align|font-weight|font-style|text-decoration|color)\s*:\s*[#\w\s-]+$/i.test(x)).join(';');
+      if (st) keep.style = st;
+      const href = c.getAttribute('href'); if (tag === 'a' && href && /^https?:\/\//i.test(href)) keep.href = href;
+      const cs = c.getAttribute('colspan'); if (cs && /^\d{1,2}$/.test(cs)) keep.colspan = cs;
+      for (const a of Object.keys(c.attributes)) c.removeAttribute(a);
+      for (const [a, v] of Object.entries(keep)) c.setAttribute(a, v);
+      walk(c);
+    }
+  };
+  walk(root.firstChild);
+  return root.firstChild.innerHTML;
+}
 const askBudget = new Map(); // phòng:uid -> số câu hỏi AI trong ngày
 const reviewing = new Set(); // tài liệu đang được AI rà
 const ANN_NOTES = new Set(['pin', 'area', 'fix']); // bình luận có số thứ tự, trả lời, trạng thái
@@ -1834,7 +1883,111 @@ io.on('connection', (socket) => {
   });
   socket.on('emoji', (e) => { if (me) io.to(roomId).emit('emoji', { from: me.id, name: me.name, emoji: clip(e, 8) }); });
 
+  // ================= Sửa chung Word / Excel =================
+  const docMsg = (msgId) => {
+    const m = me && room.messages.find((x) => x.id === msgId);
+    return m && !m.deleted && m.type === 'file' && docedit.kindOf(m.file) && canSee(m, me) ? m : null;
+  };
+  const docRoom = (msgId) => `doc:${roomId}:${msgId}`;
+  const docKey = (msgId) => `${roomId}:${msgId}`;
+  const docCanEdit = (m) => room.settings?.allowAnnotate !== false || isMod(me) || m.uid === me.uid;
+  const docViewers = (msgId) => [...(io.sockets.adapter.rooms.get(docRoom(msgId)) || [])].map((sid) => rt(roomId).users.get(sid)).filter(Boolean).map((u) => ({ id: u.id, uid: u.uid, name: u.name, color: u.color }));
+  const docJoined = new Set();
+  const pub = (st) => (st.kind === 'sheet' ? { kind: 'sheet', sheets: st.sheets.map(({ dirty, ...x }) => x) } : st);
+  socket.on('doc-open', async ({ msgId } = {}, ack) => {
+    const m = docMsg(msgId); if (!m) return ack?.({ error: 'notfound' });
+    try {
+      const st = await docGet(docKey(msgId), m);
+      socket.join(docRoom(msgId)); docJoined.add(msgId);
+      ack?.({ state: pub(st), canEdit: docCanEdit(m), canPost: isMod(me) || m.uid === me.uid });
+      io.to(docRoom(msgId)).emit('doc-viewers', { msgId, viewers: docViewers(msgId) });
+    } catch (e) { console.log(`Mở file sửa lỗi: ${String(e.message).slice(0, 200)}`); ack?.({ error: e.code || 'fail' }); }
+  });
+  socket.on('doc-close', ({ msgId } = {}) => {
+    socket.leave(docRoom(msgId)); docJoined.delete(msgId);
+    io.to(docRoom(msgId)).emit('doc-viewers', { msgId, viewers: docViewers(msgId) });
+  });
+  socket.on('doc-cells', ({ msgId, cells } = {}) => {
+    const m = docMsg(msgId); const d = docs.get(docKey(msgId));
+    if (!m || !d?.state || d.state.kind !== 'sheet' || !docCanEdit(m) || !Array.isArray(cells)) return;
+    const ok = [];
+    for (const x of cells.slice(0, 20000)) {
+      if (!Array.isArray(x)) continue;
+      const [si, k, v] = x; const sh = d.state.sheets[si];
+      if (!sh || typeof k !== 'string' || !/^\d{1,4},\d{1,3}$/.test(k)) continue;
+      const [r, c] = k.split(',').map(Number);
+      if (r >= docedit.MAX_ROWS || c >= docedit.MAX_COLS) continue;
+      const val = v == null ? '' : typeof v === 'number' ? v : String(v).slice(0, 4000);
+      if (val === '') delete sh.cells[k]; else sh.cells[k] = val;
+      sh.dirty ||= {}; sh.dirty[k] = 1;
+      sh.rows = Math.max(sh.rows, r + 1); sh.cols = Math.max(sh.cols, c + 1);
+      ok.push([si, k, val]);
+    }
+    if (!ok.length) return;
+    d.state.edited = Date.now(); docSaveLater(docKey(msgId));
+    socket.to(docRoom(msgId)).emit('doc-cells', { msgId, cells: ok, by: me.name, uid: me.uid });
+  });
+  socket.on('doc-sheet', ({ msgId, name } = {}) => {
+    const m = docMsg(msgId); const d = docs.get(docKey(msgId));
+    if (!m || !d?.state || d.state.kind !== 'sheet' || !docCanEdit(m) || d.state.sheets.length >= 30) return;
+    const nm = clip(String(name || '').replace(/[\\/?*[\]:]/g, ''), 31) || `Sheet${d.state.sheets.length + 1}`;
+    if (d.state.sheets.some((x) => x.name === nm)) return;
+    d.state.sheets.push({ name: nm, cells: {}, rows: 0, cols: 0, widths: [], merges: [], dirty: {} });
+    docSaveLater(docKey(msgId));
+    io.to(docRoom(msgId)).emit('doc-sheet', { msgId, name: nm });
+  });
+  socket.on('doc-blocks', ({ msgId, order, blocks } = {}) => {
+    const m = docMsg(msgId); const d = docs.get(docKey(msgId));
+    if (!m || !d?.state || d.state.kind !== 'doc' || !docCanEdit(m)) return;
+    const st = d.state; const out = {};
+    if (blocks && typeof blocks === 'object') for (const [id, h] of Object.entries(blocks).slice(0, 3000)) {
+      if (!/^[\w-]{1,24}$/.test(id) || typeof h !== 'string') continue;
+      st.blocks[id] = out[id] = cleanHtml(h);
+    }
+    if (Array.isArray(order) && order.length <= 20000 && order.every((x) => typeof x === 'string' && /^[\w-]{1,24}$/.test(x))) {
+      st.order = order.filter((id) => st.blocks[id] != null);
+      for (const id of Object.keys(st.blocks)) if (!st.order.includes(id)) delete st.blocks[id];
+    }
+    st.edited = Date.now(); docSaveLater(docKey(msgId));
+    socket.to(docRoom(msgId)).emit('doc-blocks', { msgId, order: Array.isArray(order) ? st.order : null, blocks: out, by: me.name, uid: me.uid });
+  });
+  socket.on('doc-sel', ({ msgId, sel } = {}) => {
+    if (!docJoined.has(msgId) || !sel || typeof sel !== 'object') return;
+    const s = { si: Number(sel.si) || 0, k: typeof sel.k === 'string' ? sel.k.slice(0, 12) : null, b: typeof sel.b === 'string' ? sel.b.slice(0, 24) : null };
+    socket.to(docRoom(msgId)).emit('doc-sel', { msgId, id: me.id, name: me.name, color: me.color, sel: s });
+  });
+  socket.on('doc-save', async ({ msgId, post } = {}, ack) => {
+    const m = docMsg(msgId); if (!m) return ack?.({ error: 'notfound' });
+    try {
+      const st = await docGet(docKey(msgId), m);
+      const src = path.join(UPLOAD_DIR, path.basename(m.file.url));
+      const { buf, ext, mime } = await docedit.build(st, src, m.file);
+      const rootId = m.file.rev?.of || m.id;
+      const ver = room.messages.filter((x) => x.file?.rev?.of === rootId && !x.deleted).length + 2;
+      const base = m.file.name.replace(/(\s*\(v\d+\))?\.\w+$/i, '');
+      const fname = `${Date.now()}-${rid(8)}.${ext}`;
+      fs.writeFileSync(path.join(UPLOAD_DIR, fname), buf);
+      const name = clip(`${base} (v${ver}).${ext}`, 200);
+      const file = { url: `/uploads/${fname}`, name, size: buf.length, mime };
+      if (post && (isMod(me) || m.uid === me.uid)) {
+        file.rev = { of: rootId, prev: m.id, v: ver, kind: 'office' };
+        const nm = {
+          id: rid(), cid: null, type: 'file', ts: Date.now(), from: me.id, uid: me.uid, name: me.name, color: me.color, lang: me.lang,
+          text: '', replyTo: m.id, mentions: [], translations: {}, reactions: {}, file,
+        };
+        if (m.dm) { nm.dm = m.dm; nm.toName = m.toName; }
+        room.messages.push(nm);
+        if (room.messages.length > 1000) room.messages.shift();
+        saveRoom(room);
+        emitFor(roomId, nm, 'chat', nm);
+        return ack?.({ ok: true, posted: true, url: file.url, name });
+      }
+      ack?.({ ok: true, url: file.url, name });
+    } catch (e) { console.log(`Lưu file sửa lỗi: ${String(e.message).slice(0, 200)}`); ack?.({ error: e.code || 'fail' }); }
+  });
+
   socket.on('disconnect', () => {
+    for (const msgId of docJoined) io.to(docRoom(msgId)).emit('doc-viewers', { msgId, viewers: docViewers(msgId) });
     leaveWaiting();
     if (observing) { rt(observing).observers.delete(socket.id); observing = null; }
     if (socket.data.session) tokens.delete(socket.data.session);

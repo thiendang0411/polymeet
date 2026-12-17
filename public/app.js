@@ -1140,6 +1140,12 @@
     if (mime.startsWith('video/')) return h('video', { src, controls: '', preload: 'metadata', playsinline: '' });
     const card = h('a', { class: 'file-card', href: f.url || '#', download: f.name, target: '_blank', rel: 'noopener' },
       h('span', { class: 'ic' }, fileIcon(mime)), h('span', {}, f.name, h('small', {}, fmtSize(f.size))));
+    if (!m.pending && window.PMDoc?.isOffice(f)) {
+      const rv = f.rev;
+      return h('div', { class: 'doc-card office' }, card,
+        rv ? h('div', { class: 'rev-bar' }, h('span', { class: 'rev-chip' }, t('de.verChip', { v: rv.v }))) : '',
+        h('button', { class: 'wb-btn', title: t('de.openHint'), onclick: (e) => { e.preventDefault(); openDoc(m); } }, h('span', { html: icon('edit') }), t('de.open')));
+    }
     if (m.pending || !window.PMAnn?.isPdf(f)) return card;
     const n = (S.ann.get(m.id) || []).filter((x) => ['pin', 'area', 'fix'].includes(x.tool));
     const open = n.filter((x) => !x.resolved).length;
@@ -1292,6 +1298,7 @@
       const a = h('a', { class: 'list-item file-card', href: m.file.url, download: m.file.name, target: '_blank', rel: 'noopener' },
         h('span', { class: 'ic' }, m.file.voice ? '🎙️' : fileIcon(m.file.mime)),
         h('span', {}, m.file.voice ? t('files.voice') : m.file.name, h('small', {}, `${m.name} · ${fmtSize(m.file.size)} · ${fmtTime(m.ts)}`)));
+      if (window.PMDoc?.isOffice(m.file)) return h('div', { class: 'doc-row' }, a, h('button', { class: 'btn sm', title: t('de.openHint'), onclick: () => openDoc(m) }, h('span', { html: icon('edit') }), t('de.open')));
       if (!window.PMAnn?.isPdf(m.file)) return a;
       const n = (S.ann.get(m.id) || []).length;
       return h('div', { class: 'doc-row' }, a, h('button', { class: 'btn sm', title: t('ann.openHint'), onclick: () => openAnnotator(m) }, h('span', { html: icon('edit') }), n ? `${t('ann.open')} · ${n}` : t('ann.open')));
@@ -1651,8 +1658,21 @@
     if (!m || m.pending || m.deleted) return;
     if (!window.PMAnn) return openImg(m.file.url);
     S.annMsg = m;
+    window.PMDoc?.close();
     window.PMAnn.open(annCtx, m);
   }
+  // sửa chung Word / Excel
+  function openDoc(m) {
+    if (!m || m.pending || m.deleted || !window.PMDoc) return;
+    window.PMAnn?.close?.();
+    closeDrawers();
+    window.PMDoc.open(annCtx, m);
+  }
+  socket.on('doc-viewers', (p) => window.PMDoc?.event('viewers', p.msgId, p));
+  socket.on('doc-cells', (p) => window.PMDoc?.event('cells', p.msgId, p));
+  socket.on('doc-sheet', (p) => window.PMDoc?.event('sheet', p.msgId, p));
+  socket.on('doc-blocks', (p) => window.PMDoc?.event('blocks', p.msgId, p));
+  socket.on('doc-sel', (p) => window.PMDoc?.event('sel', p.msgId, p));
   const NOTE_TOOLS = ['pin', 'area', 'fix'];
   function refreshDocCard(msgId) { const m = S.msgs.get(msgId); if (m && window.PMAnn?.isPdf(m.file) && byId(`m-${m.id}`)) refreshMsg(m); }
   socket.on('ann-updated', ({ msgId, shape }) => {

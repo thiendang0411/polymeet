@@ -1,0 +1,624 @@
+// PolyMeet: sửa chung file Excel (.xlsx, .csv) và Word (.docx) ngay trong phòng họp.
+// Mọi người cùng sửa, thấy ô/đoạn người khác đang đứng; lưu thành bản mới hoặc tải xuống.
+(() => {
+  'use strict';
+  let D = null; // phiên đang mở
+
+  const isOffice = (f) => !!f && /\.(xlsx|csv|docx)$/i.test(f.name || '');
+  const isSheet = (f) => /\.(xlsx|csv)$/i.test(f?.name || '');
+
+  // ================= Công thức =================
+  const colName = (c) => { let s = ''; c += 1; while (c > 0) { const m = (c - 1) % 26; s = String.fromCharCode(65 + m) + s; c = Math.floor((c - 1) / 26); } return s; };
+  const colNum = (s) => { let n = 0; for (const ch of s.toUpperCase()) n = n * 26 + ch.charCodeAt(0) - 64; return n - 1; };
+  const ERR = (code) => ({ err: code });
+  const isErr = (v) => v && typeof v === 'object' && 'err' in v;
+
+  function tokenize(src) {
+    const out = []; let i = 0;
+    const re = {
+      ws: /^\s+/, num: /^(\d+(\.\d*)?|\.\d+)([eE][+-]?\d+)?/, str: /^"((?:[^"]|"")*)"/,
+      ref: /^(?:(?:'((?:[^']|'')+)'|([A-Za-z_À-ỹ][\wÀ-ỹ.]*))!)?\$?([A-Za-z]{1,3})\$?(\d{1,6})(?::\$?([A-Za-z]{1,3})\$?(\d{1,6}))?(?![\w(])/,
+      fn: /^([A-Za-z][A-Za-z0-9.]*)\s*\(/, bool: /^(TRUE|FALSE)(?![\w(])/i,
+      op: /^(<=|>=|<>|[-+*/^&=<>%(),:;])/,
+    };
+    while (i < src.length) {
+      const s = src.slice(i); let m;
+      if ((m = re.ws.exec(s))) { i += m[0].length; continue; }
+      if ((m = re.str.exec(s))) { out.push({ t: 'str', v: m[1].replace(/""/g, '"') }); i += m[0].length; continue; }
+      if ((m = re.num.exec(s))) { out.push({ t: 'num', v: Number(m[0]) }); i += m[0].length; continue; }
+      if ((m = re.bool.exec(s))) { out.push({ t: 'bool', v: m[1].toUpperCase() === 'TRUE' }); i += m[0].length; continue; }
+      if ((m = re.ref.exec(s))) {
+        const sheet = m[1] ? m[1].replace(/''/g, "'") : m[2] || null;
+        const a = { r: Number(m[4]) - 1, c: colNum(m[3]) };
+        const b = m[5] ? { r: Number(m[6]) - 1, c: colNum(m[5]) } : null;
+        out.push({ t: 'ref', sheet, a, b }); i += m[0].length; continue;
+      }
+      if ((m = re.fn.exec(s))) { out.push({ t: 'fn', v: m[1].toUpperCase() }); i += m[0].length; continue; }
+      if ((m = re.op.exec(s))) { out.push({ t: 'op', v: m[1] === ';' ? ',' : m[1] }); i += m[0].length; continue; }
+      throw new Error('#NAME?');
+    }
+    return out;
+  }
+  function parseFormula(src) {
+    const tk = tokenize(src); let p = 0;
+    const peek = () => tk[p]; const isOp = (v) => tk[p]?.t === 'op' && tk[p].v === v;
+    const expect = (v) => { if (!isOp(v)) throw new Error('#ERROR!'); p++; };
+    const cmp = () => { let l = cat(); while (['=', '<>', '<', '>', '<=', '>='].some(isOp)) { const o = tk[p++].v; l = { op: o, l, r: cat() }; } return l; };
+    const cat = () => { let l = add(); while (isOp('&')) { p++; l = { op: '&', l, r: add() }; } return l; };
+    const add = () => { let l = mul(); while (isOp('+') || isOp('-')) { const o = tk[p++].v; l = { op: o, l, r: mul() }; } return l; };
+    const mul = () => { let l = pow(); while (isOp('*') || isOp('/')) { const o = tk[p++].v; l = { op: o, l, r: pow() }; } return l; };
+    const pow = () => { let l = una(); while (isOp('^')) { p++; l = { op: '^', l, r: una() }; } return l; };
+    const una = () => { if (isOp('-')) { p++; return { op: 'neg', l: una() }; } if (isOp('+')) { p++; return una(); } return pct(); };
+    const pct = () => { let e = prim(); while (isOp('%')) { p++; e = { op: '%', l: e }; } return e; };
+    const prim = () => {
+      const x = peek(); if (!x) throw new Error('#ERROR!');
+      if (x.t === 'num' || x.t === 'str' || x.t === 'bool') { p++; return { k: x.v }; }
+      if (x.t === 'ref') { p++; return { ref: x }; }
+      if (x.t === 'fn') {
+        p++; const args = [];
+        if (!isOp(')')) { args.push(cmp()); while (isOp(',')) { p++; args.push(cmp()); } }
+        expect(')'); return { fn: x.v, args };
+      }
+      if (isOp('(')) { p++; const e = cmp(); expect(')'); return e; }
+      throw new Error('#ERROR!');
+    };
+    const e = cmp(); if (p < tk.length) throw new Error('#ERROR!');
+    return e;
+  }
+  const num = (v) => {
+    if (isErr(v)) throw v;
+    if (v === '' || v == null) return 0;
+    if (typeof v === 'boolean') return v ? 1 : 0;
+    if (typeof v === 'number') return v;
+    const n = Number(String(v).replace(/,/g, '').trim());
+    if (String(v).trim() !== '' && !Number.isNaN(n)) return n;
+    throw ERR('#VALUE!');
+  };
+  const str = (v) => { if (isErr(v)) throw v; if (v == null) return ''; if (typeof v === 'boolean') return v ? 'TRUE' : 'FALSE'; return String(v); };
+  const flat = (args) => args.flatMap((a) => (a && a.range ? a.range.flat() : [a]));
+  const numsOf = (args) => {
+    const out = [];
+    for (const a of args) {
+      if (a && a.range) { for (const v of a.range.flat()) { if (isErr(v)) throw v; if (typeof v === 'number') out.push(v); } } else out.push(num(a));
+    }
+    return out;
+  };
+  const crit = (c) => {
+    const s = str(c); const m = /^(<=|>=|<>|=|<|>)?(.*)$/.exec(s); const op = m[1] || '='; const rhs = m[2];
+    const n = Number(rhs); const isN = rhs.trim() !== '' && !Number.isNaN(n);
+    const re = !isN && /[*?]/.test(rhs) ? new RegExp(`^${rhs.replace(/[.+^${}()|[\]\\]/g, '\\$&').replace(/\*/g, '.*').replace(/\?/g, '.')}$`, 'i') : null;
+    return (v) => {
+      if (isN && v !== '' && v != null && !Number.isNaN(Number(v))) { const x = Number(v); return { '=': x === n, '<>': x !== n, '<': x < n, '>': x > n, '<=': x <= n, '>=': x >= n }[op]; }
+      const a = str(v).toLowerCase(), b = rhs.toLowerCase();
+      if (re) return op === '<>' ? !re.test(str(v)) : re.test(str(v));
+      return { '=': a === b, '<>': a !== b, '<': a < b, '>': a > b, '<=': a <= b, '>=': a >= b }[op];
+    };
+  };
+  const roundTo = (x, d, mode) => { const f = 10 ** d; const v = x * f; const r = mode === 'up' ? Math.sign(v) * Math.ceil(Math.abs(v) - 1e-9) : mode === 'down' ? Math.sign(v) * Math.floor(Math.abs(v) + 1e-9) : Math.sign(v) * Math.round(Math.abs(v) + 1e-9); return r / f; };
+  const FN = {
+    SUM: (a) => numsOf(a).reduce((s, x) => s + x, 0),
+    PRODUCT: (a) => numsOf(a).reduce((s, x) => s * x, 1),
+    AVERAGE: (a) => { const n = numsOf(a); if (!n.length) throw ERR('#DIV/0!'); return n.reduce((s, x) => s + x, 0) / n.length; },
+    MIN: (a) => { const n = numsOf(a); return n.length ? Math.min(...n) : 0; },
+    MAX: (a) => { const n = numsOf(a); return n.length ? Math.max(...n) : 0; },
+    COUNT: (a) => flat(a).filter((v) => typeof v === 'number').length,
+    COUNTA: (a) => flat(a).filter((v) => v !== '' && v != null).length,
+    COUNTBLANK: (a) => flat(a).filter((v) => v === '' || v == null).length,
+    IF: (a) => (num(a[0]) ? a[1] ?? true : a[2] ?? false),
+    IFERROR: (a) => (isErr(a[0]) ? a[1] : a[0]),
+    AND: (a) => flat(a).every((v) => num(v)), OR: (a) => flat(a).some((v) => num(v)), NOT: (a) => !num(a[0]),
+    ROUND: (a) => roundTo(num(a[0]), num(a[1] ?? 0)), ROUNDUP: (a) => roundTo(num(a[0]), num(a[1] ?? 0), 'up'), ROUNDDOWN: (a) => roundTo(num(a[0]), num(a[1] ?? 0), 'down'),
+    INT: (a) => Math.floor(num(a[0])), ABS: (a) => Math.abs(num(a[0])), SQRT: (a) => { const x = num(a[0]); if (x < 0) throw ERR('#NUM!'); return Math.sqrt(x); },
+    POWER: (a) => num(a[0]) ** num(a[1]), MOD: (a) => { const d = num(a[1]); if (!d) throw ERR('#DIV/0!'); const x = num(a[0]); return x - d * Math.floor(x / d); },
+    CONCAT: (a) => flat(a).map(str).join(''), CONCATENATE: (a) => flat(a).map(str).join(''),
+    TEXTJOIN: (a) => flat(a.slice(2)).map(str).filter((x) => !num(a[1]) || x !== '').join(str(a[0])),
+    LEN: (a) => str(a[0]).length, UPPER: (a) => str(a[0]).toUpperCase(), LOWER: (a) => str(a[0]).toLowerCase(), TRIM: (a) => str(a[0]).trim().replace(/\s+/g, ' '),
+    LEFT: (a) => str(a[0]).slice(0, a[1] == null ? 1 : num(a[1])), RIGHT: (a) => { const s = str(a[0]); const n = a[1] == null ? 1 : num(a[1]); return n ? s.slice(-n) : ''; },
+    MID: (a) => str(a[0]).substr(num(a[1]) - 1, num(a[2])),
+    TODAY: () => new Date().toISOString().slice(0, 10), NOW: () => new Date().toLocaleString(),
+    SUMIF: (a) => { const t = crit(a[1]); const rg = a[0].range.flat(); const sr = (a[2] || a[0]).range.flat(); return rg.reduce((s, v, i) => s + (t(v) && typeof sr[i] === 'number' ? sr[i] : 0), 0); },
+    COUNTIF: (a) => { const t = crit(a[1]); return a[0].range.flat().filter((v) => t(v)).length; },
+    AVERAGEIF: (a) => { const t = crit(a[1]); const rg = a[0].range.flat(); const sr = (a[2] || a[0]).range.flat(); const v = rg.map((x, i) => (t(x) && typeof sr[i] === 'number' ? sr[i] : null)).filter((x) => x != null); if (!v.length) throw ERR('#DIV/0!'); return v.reduce((s, x) => s + x, 0) / v.length; },
+    VLOOKUP: (a) => {
+      const key = a[0]; const tb = a[1]?.range; if (!tb) throw ERR('#VALUE!'); const ci = num(a[2]) - 1; const approx = a[3] == null ? true : !!num(a[3]);
+      if (ci < 0 || ci >= (tb[0]?.length || 0)) throw ERR('#REF!');
+      if (!approx) { const row = tb.find((r) => str(r[0]).toLowerCase() === str(key).toLowerCase()); if (!row) throw ERR('#N/A'); return row[ci]; }
+      let best = null; for (const r of tb) { if (typeof r[0] === 'number' && r[0] <= num(key)) best = r; } if (!best) throw ERR('#N/A'); return best[ci];
+    },
+  };
+
+  function makeCalc(sheets) {
+    const cache = new Map(); const busy = new Set(); const parsed = new Map();
+    const sheetIdx = (name, cur) => { if (!name) return cur; const i = sheets.findIndex((s) => s.name.toLowerCase() === name.toLowerCase()); if (i < 0) throw ERR('#REF!'); return i; };
+    const value = (si, r, c) => {
+      const key = `${si}:${r},${c}`;
+      if (cache.has(key)) return cache.get(key);
+      const raw = sheets[si]?.cells[`${r},${c}`];
+      let v;
+      if (raw == null || raw === '') v = '';
+      else if (typeof raw === 'number') v = raw;
+      else if (typeof raw === 'boolean') v = raw;
+      else if (String(raw).startsWith('=') && String(raw).length > 1) {
+        if (busy.has(key)) return ERR('#CYCLE!');
+        busy.add(key);
+        try {
+          let ast = parsed.get(raw);
+          if (!ast) { ast = parseFormula(String(raw).slice(1)); parsed.set(raw, ast); }
+          v = ev(ast, si);
+          if (v && v.range) v = v.range[0]?.[0] ?? '';
+        } catch (e) { v = isErr(e) ? e : ERR(/^#/.test(e.message) ? e.message : '#ERROR!'); }
+        busy.delete(key);
+      } else {
+        const s = String(raw); const n = Number(s);
+        v = s.trim() !== '' && !Number.isNaN(n) && /^\s*-?[\d.]+(e[+-]?\d+)?\s*$/i.test(s) ? n : /^(true|false)$/i.test(s) ? /^true$/i.test(s) : s;
+      }
+      if (typeof v === 'number' && !Number.isFinite(v)) v = ERR('#NUM!');
+      cache.set(key, v);
+      return v;
+    };
+    function ev(n, si) {
+      if ('k' in n) return n.k;
+      if (n.ref) {
+        const s = sheetIdx(n.ref.sheet, si);
+        const { a, b } = n.ref;
+        if (!b) return value(s, a.r, a.c);
+        const r0 = Math.min(a.r, b.r), r1 = Math.min(Math.max(a.r, b.r), r0 + 5000), c0 = Math.min(a.c, b.c), c1 = Math.min(Math.max(a.c, b.c), c0 + 200);
+        const range = [];
+        for (let r = r0; r <= r1; r++) { const row = []; for (let c = c0; c <= c1; c++) row.push(value(s, r, c)); range.push(row); }
+        return { range };
+      }
+      if (n.fn) {
+        const f = FN[n.fn]; if (!f) throw ERR('#NAME?');
+        if (n.fn === 'IF') { const c = ev(n.args[0], si); if (isErr(c)) throw c; return num(c && c.range ? c.range[0][0] : c) ? (n.args[1] ? ev(n.args[1], si) : true) : (n.args[2] ? ev(n.args[2], si) : false); }
+        if (n.fn === 'IFERROR') { let v; try { v = ev(n.args[0], si); if (v && v.range) v = v.range[0][0]; } catch (e) { v = isErr(e) ? e : ERR('#ERROR!'); } return isErr(v) ? ev(n.args[1], si) : v; }
+        return f(n.args.map((x) => ev(x, si)));
+      }
+      const L = () => { const v = ev(n.l, si); return v && v.range ? v.range[0]?.[0] ?? '' : v; };
+      const R = () => { const v = ev(n.r, si); return v && v.range ? v.range[0]?.[0] ?? '' : v; };
+      switch (n.op) {
+        case 'neg': return -num(L());
+        case '%': return num(L()) / 100;
+        case '+': return num(L()) + num(R());
+        case '-': return num(L()) - num(R());
+        case '*': return num(L()) * num(R());
+        case '/': { const d = num(R()); if (!d) throw ERR('#DIV/0!'); return num(L()) / d; }
+        case '^': return num(L()) ** num(R());
+        case '&': return str(L()) + str(R());
+        default: {
+          const a = L(), b = R(); if (isErr(a)) throw a; if (isErr(b)) throw b;
+          const both = typeof a === 'number' && typeof b === 'number';
+          const x = both ? a : str(a).toLowerCase(), y = both ? b : str(b).toLowerCase();
+          return { '=': x === y, '<>': x !== y, '<': x < y, '>': x > y, '<=': x <= y, '>=': x >= y }[n.op];
+        }
+      }
+    }
+    return { value, reset: () => { cache.clear(); } };
+  }
+  const show = (v) => {
+    if (isErr(v)) return v.err;
+    if (typeof v === 'boolean') return v ? 'TRUE' : 'FALSE';
+    if (typeof v === 'number') {
+      if (Number.isInteger(v)) return Math.abs(v) >= 1e4 ? v.toLocaleString('en-US') : String(v);
+      const r = Number(v.toPrecision(12));
+      return Math.abs(r) >= 1e4 ? r.toLocaleString('en-US', { maximumFractionDigits: 10 }) : String(r);
+    }
+    return v == null ? '' : String(v);
+  };
+
+  // ================= Khung chung =================
+  function open(ctx, m) {
+    if (D && D.m.id === m.id && D.mini) return D.setMini(false);
+    if (D) close();
+    const { t, h, icon, socket, toast } = ctx;
+    const root = document.getElementById('docedit');
+    D = { ctx, m, root, off: [] };
+    const sess = D;
+    const chatOn = () => localStorage.getItem('pm.wb-chat') !== '0';
+    const viewersEl = h('div', { class: 'an-viewers' });
+    const status = h('small', { class: 'de-status' }, t('de.loading'));
+    const chatBtn = h('button', { class: `btn sm hide-xs${chatOn() ? ' on' : ''}`, title: t('ann.chatHint'), onclick: () => setChat(!document.body.classList.contains('wb-chat')) }, h('span', { html: icon('chat') }), t('ann.chat'));
+    const setChat = (on) => { document.body.classList.toggle('wb-chat', on); chatBtn.classList.toggle('on', on); localStorage.setItem('pm.wb-chat', on ? '1' : '0'); };
+    const saveBtn = h('button', { class: 'btn sm accent hidden', title: t('de.postHint'), onclick: () => save(true) }, h('span', { html: icon('send') }), h('span', { class: 'hide-xs' }, t('de.post')));
+    const dlBtn = h('button', { class: 'btn sm', title: t('de.downloadHint'), onclick: () => save(false) }, h('span', { html: icon('download') }), h('span', { class: 'hide-xs' }, t('de.download')));
+    const body = h('div', { class: 'de-body' }, h('div', { class: 'de-wait' }, h('span', { class: 'spin' }), t('de.loading')));
+    root.replaceChildren(
+      h('div', { class: 'an-head glass' },
+        h('div', { class: 'an-title' }, h('b', {}, `${isSheet(m.file) ? '📊' : '📝'} ${m.file.name}`), status),
+        viewersEl,
+        h('div', { class: 'an-actions' }, chatBtn, dlBtn, saveBtn,
+          h('button', { class: 'icon-btn', title: t('de.minimize'), html: icon('minus'), onclick: () => setMini(true) }),
+          h('button', { class: 'icon-btn', title: t('common.close'), html: icon('x'), onclick: close }))),
+      body,
+      h('div', { class: 'an-mini glass', onclick: (e) => { if (!e.target.closest('.x')) setMini(false); } },
+        h('span', { class: 'ic' }, isSheet(m.file) ? '📊' : '📝'),
+        h('div', { class: 'tx' }, h('b', {}, m.file.name), h('small', {}, t('de.miniHint'))),
+        h('button', { class: 'btn sm accent' }, t('ann.restore')),
+        h('button', { class: 'icon-btn sm x', title: t('common.close'), html: icon('x'), onclick: close })));
+    root.classList.remove('hidden', 'mini');
+    document.body.classList.add('annot-open');
+    document.body.classList.toggle('wb-chat', chatOn());
+    function setMini(on) {
+      D.mini = on; root.classList.toggle('mini', on);
+      document.body.classList.toggle('annot-open', !on); document.body.classList.toggle('annot-mini', on);
+      if (on) document.body.classList.remove('wb-chat'); else document.body.classList.toggle('wb-chat', chatOn());
+    }
+    D.setMini = setMini;
+    D.viewers = (list) => {
+      viewersEl.replaceChildren(...list.slice(0, 6).map((u) => { const a = ctx.avatar(u, 'sm'); a.title = u.name; return a; }),
+        list.length > 1 ? h('small', {}, t('ann.viewing', { n: list.length })) : '');
+    };
+    D.setStatus = (s) => { status.textContent = s; };
+    let savedAt = 0;
+    D.touched = (who) => { D.setStatus(who ? t('de.editedBy', { name: who }) : t('de.synced')); };
+    D.flush = () => {};
+
+    async function save(post) {
+      D.flush();
+      toast(t('de.saving'));
+      socket.timeout(60000).emit('doc-save', { msgId: m.id, post }, (err, r) => {
+        if (err || !r || r.error) return toast(t(r?.error === 'gone' ? 'de.gone' : 'de.saveFail'));
+        savedAt = Date.now();
+        const a = document.createElement('a'); a.href = r.url; a.download = r.name; document.body.append(a); a.click(); a.remove();
+        toast(post && r.posted ? t('de.posted', { name: r.name }) : t('de.downloaded', { name: r.name }));
+      });
+    }
+
+    socket.timeout(60000).emit('doc-open', { msgId: m.id }, (err, r) => {
+      if (D !== sess) return;
+      if (err || !r || r.error) { body.replaceChildren(h('div', { class: 'de-wait bad' }, t(r?.error === 'gone' ? 'de.gone' : r?.error === 'unsupported' ? 'de.unsupported' : 'de.openFail'))); D.setStatus(''); return; }
+      D.canEdit = r.canEdit; D.state = r.state;
+      saveBtn.classList.toggle('hidden', !r.canPost);
+      D.setStatus(r.canEdit ? t('de.liveHint') : t('de.readOnly'));
+      if (r.state.kind === 'sheet') sheetUI(D, body); else docUI(D, body);
+    });
+    D.onKeyGlobal = (e) => { if (e.key === 'Escape' && !D.mini && !e.target.closest?.('input,textarea,[contenteditable]')) close(); };
+    addEventListener('keydown', D.onKeyGlobal);
+  }
+
+  function close() {
+    if (!D) return;
+    try { D.flush(); } catch {}
+    D.ctx.socket.emit('doc-close', { msgId: D.m.id });
+    removeEventListener('keydown', D.onKeyGlobal);
+    D.off.forEach((f) => f());
+    D.root.classList.add('hidden'); D.root.classList.remove('mini'); D.root.replaceChildren();
+    document.body.classList.remove('annot-open', 'wb-chat', 'annot-mini');
+    D = null;
+  }
+
+  function event(type, msgId, p) {
+    if (!D || D.m.id !== msgId) return;
+    if (type === 'viewers') { D.viewers(p.viewers); D.onViewers?.(p.viewers); }
+    if (type === 'cells') D.remoteCells?.(p);
+    if (type === 'sheet') D.remoteSheet?.(p);
+    if (type === 'blocks') D.remoteBlocks?.(p);
+    if (type === 'sel') D.remoteSel?.(p);
+  }
+
+  // ================= Bảng tính =================
+  function sheetUI(D, body) {
+    const { ctx, m } = D; const { t, h, socket } = ctx;
+    const st = D.state; let si = 0;
+    const calc = makeCalc(st.sheets);
+    let sel = { r: 0, c: 0 }, anchor = null, editing = null;
+    const remote = new Map(); // id -> {name,color,si,k}
+    const nameBox = h('input', { class: 'de-name', spellcheck: 'false', title: t('de.nameBox') });
+    const fx = h('input', { class: 'de-fx', spellcheck: 'false', placeholder: t('de.fxPh'), readonly: D.canEdit ? null : '' });
+    const fnHelp = h('button', { class: 'btn sm de-fnb', title: t('de.fnHint') }, 'ƒx');
+    const grid = h('div', { class: 'de-grid', tabindex: '0' });
+    const tabs = h('div', { class: 'de-tabs' });
+    const editor = h('input', { class: 'de-cell-ed hidden', spellcheck: 'false' });
+    body.replaceChildren(h('div', { class: 'de-sheet glass' },
+      h('div', { class: 'de-bar' }, nameBox, fnHelp, h('span', { class: 'de-fxl' }, 'ƒ'), fx), grid, tabs));
+    grid.append(editor);
+    let table, tbody, shown = 0, nRows = 0, nCols = 0, covered = new Set(), mergeAt = new Map();
+
+    fnHelp.onclick = () => ctx.toast(t('de.fnList'), { ms: 9000 });
+    const sh = () => st.sheets[si];
+    const key = (r, c) => `${r},${c}`;
+    const td = (r, c) => tbody?.querySelector(`td[data-k="${r},${c}"]`);
+    function build() {
+      const s = sh();
+      nRows = Math.min(5000, Math.max(s.rows + 40, 80)); nCols = Math.min(104, Math.max(s.cols + 6, 26));
+      covered = new Set(); mergeAt = new Map();
+      for (const mg of s.merges || []) { mergeAt.set(key(mg.r, mg.c), mg); for (let r = mg.r; r < mg.r + mg.rs; r++) for (let c = mg.c; c < mg.c + mg.cs; c++) if (r !== mg.r || c !== mg.c) covered.add(key(r, c)); }
+      const cols = h('colgroup', {}, h('col', { style: 'width:46px' }), ...Array.from({ length: nCols }, (_, c) => h('col', { style: `width:${s.widths?.[c] || 96}px` })));
+      const head = h('thead', {}, h('tr', {}, h('th', { class: 'corner' }), ...Array.from({ length: nCols }, (_, c) => h('th', { 'data-c': c }, colName(c)))));
+      tbody = h('tbody');
+      table = h('table', { class: 'de-table' }, cols, head, tbody);
+      table.style.width = `${46 + Array.from({ length: nCols }, (_, c) => s.widths?.[c] || 96).reduce((x, y) => x + y, 0)}px`;
+      grid.replaceChildren(table, editor);
+      shown = 0; more();
+      paintSel(); renderTabs();
+    }
+    function more() {
+      const end = Math.min(nRows, shown + 150);
+      const frag = document.createDocumentFragment();
+      for (let r = shown; r < end; r++) {
+        const tr = document.createElement('tr');
+        const th = document.createElement('th'); th.textContent = r + 1; th.dataset.r = r; tr.append(th);
+        for (let c = 0; c < nCols; c++) {
+          const k = key(r, c); if (covered.has(k)) continue;
+          const cell = document.createElement('td'); cell.dataset.k = k;
+          const mg = mergeAt.get(k); if (mg) { cell.rowSpan = mg.rs; cell.colSpan = mg.cs; }
+          paint(cell, r, c); tr.append(cell);
+        }
+        frag.append(tr);
+      }
+      tbody.append(frag); shown = end;
+    }
+    function paint(cell, r, c) {
+      const raw = sh().cells[key(r, c)];
+      if (raw == null || raw === '') { cell.textContent = ''; cell.className = ''; return; }
+      const v = calc.value(si, r, c);
+      cell.textContent = show(v);
+      cell.className = `${typeof v === 'number' ? 'n' : ''}${isErr(v) ? ' err' : ''}${String(raw).startsWith('=') ? ' f' : ''}`;
+    }
+    function repaintAll() { calc.reset(); for (const cell of tbody.querySelectorAll('td')) { const [r, c] = cell.dataset.k.split(',').map(Number); paint(cell, r, c); } }
+    grid.addEventListener('scroll', () => { if (grid.scrollTop + grid.clientHeight > grid.scrollHeight - 400 && shown < nRows) more(); hideEditorIfOff(); });
+    function renderTabs() {
+      tabs.replaceChildren(...st.sheets.map((s, i) => h('button', { class: `de-tab${i === si ? ' on' : ''}`, onclick: () => { commit(); si = i; sel = { r: 0, c: 0 }; anchor = null; build(); } }, s.name)),
+        D.canEdit ? h('button', { class: 'de-tab add', title: t('de.addSheet'), onclick: () => { const n = prompt(t('de.sheetName'), `Sheet${st.sheets.length + 1}`); if (n) socket.emit('doc-sheet', { msgId: m.id, name: n }); } }, '+') : '');
+    }
+    const range = () => { const a = anchor || sel; return { r0: Math.min(a.r, sel.r), r1: Math.max(a.r, sel.r), c0: Math.min(a.c, sel.c), c1: Math.max(a.c, sel.c) }; };
+    function paintSel(emit = true) {
+      for (const x of tbody.querySelectorAll('td.sel,td.cur')) x.classList.remove('sel', 'cur');
+      const g = range();
+      if (g.r1 - g.r0 + g.c1 - g.c0 < 2000) for (let r = g.r0; r <= g.r1; r++) for (let c = g.c0; c <= g.c1; c++) td(r, c)?.classList.add('sel');
+      const cur = td(sel.r, sel.c); cur?.classList.add('cur');
+      nameBox.value = g.r0 === g.r1 && g.c0 === g.c1 ? `${colName(sel.c)}${sel.r + 1}` : `${colName(g.c0)}${g.r0 + 1}:${colName(g.c1)}${g.r1 + 1}`;
+      if (document.activeElement !== fx) fx.value = rawOf(sel.r, sel.c);
+      if (emit) socket.emit('doc-sel', { msgId: m.id, sel: { si, k: key(sel.r, sel.c) } });
+      paintRemote();
+    }
+    const rawOf = (r, c) => { const v = sh().cells[key(r, c)]; return v == null ? '' : String(v); };
+    function scrollTo(r, c) {
+      while (r >= shown && shown < nRows) more();
+      const cell = td(r, c); if (!cell) return;
+      const gr = grid.getBoundingClientRect(), cr = cell.getBoundingClientRect();
+      if (cr.top < gr.top + 30) grid.scrollTop -= gr.top + 30 - cr.top;
+      else if (cr.bottom > gr.bottom - 4) grid.scrollTop += cr.bottom - gr.bottom + 4;
+      if (cr.left < gr.left + 46) grid.scrollLeft -= gr.left + 46 - cr.left;
+      else if (cr.right > gr.right - 4) grid.scrollLeft += cr.right - gr.right + 4;
+    }
+    function go(r, c, extend) {
+      r = Math.max(0, Math.min(nRows - 1, r)); c = Math.max(0, Math.min(nCols - 1, c));
+      if (covered.has(key(r, c))) { for (const [k, mg] of mergeAt) if (r >= mg.r && r < mg.r + mg.rs && c >= mg.c && c < mg.c + mg.cs) { const [mr, mc] = k.split(',').map(Number); r = mr; c = mc; } }
+      if (extend) anchor ||= { ...sel }; else anchor = null;
+      sel = { r, c }; scrollTo(r, c); paintSel();
+    }
+    // ---------- ghi thay đổi ----------
+    const pending = [];
+    let sendT = null;
+    function setCells(list) { // [[r,c,raw]]
+      if (!D.canEdit || !list.length) return;
+      const s = sh();
+      for (const [r, c, raw] of list) {
+        const k = key(r, c); const v = raw === '' || raw == null ? '' : raw;
+        if (v === '') delete s.cells[k]; else s.cells[k] = v;
+        s.rows = Math.max(s.rows, r + 1); s.cols = Math.max(s.cols, c + 1);
+        pending.push([si, k, v]);
+      }
+      repaintAll(); paintSel();
+      clearTimeout(sendT); sendT = setTimeout(flushCells, 120);
+      D.touched();
+    }
+    function flushCells() { clearTimeout(sendT); if (pending.length) socket.emit('doc-cells', { msgId: m.id, cells: pending.splice(0) }); }
+    D.flush = () => { commit(); flushCells(); };
+    D.remoteCells = (p) => {
+      for (const [s, k, v] of p.cells) { const S = st.sheets[s]; if (!S) continue; if (v === '' || v == null) delete S.cells[k]; else S.cells[k] = v; const [r, c] = k.split(',').map(Number); S.rows = Math.max(S.rows, r + 1); S.cols = Math.max(S.cols, c + 1); }
+      repaintAll(); paintSel(false);
+      D.touched(p.by);
+    };
+    D.remoteSheet = (p) => { if (!st.sheets.some((s) => s.name === p.name)) st.sheets.push({ name: p.name, cells: {}, rows: 0, cols: 0, widths: [], merges: [] }); renderTabs(); };
+    D.remoteSel = (p) => { if (p.sel?.k) remote.set(p.id, { ...p.sel, name: p.name, color: p.color }); paintRemote(); };
+    D.onViewers = (list) => { const ids = new Set(list.map((u) => u.id)); for (const id of [...remote.keys()]) if (!ids.has(id)) remote.delete(id); paintRemote(); };
+    function paintRemote() {
+      for (const x of tbody.querySelectorAll('td.rsel')) { x.classList.remove('rsel'); x.style.removeProperty('--rc'); x.removeAttribute('data-who'); }
+      for (const p of remote.values()) { if (p.si !== si) continue; const [r, c] = p.k.split(',').map(Number); const cell = td(r, c); if (cell) { cell.classList.add('rsel'); cell.style.setProperty('--rc', p.color || '#7c4dff'); cell.dataset.who = p.name; } }
+    }
+    // ---------- sửa ô ----------
+    function startEdit(initial) {
+      if (!D.canEdit) return ctx.toast(t('de.readOnly'));
+      const cell = td(sel.r, sel.c); if (!cell) return;
+      editing = { r: sel.r, c: sel.c };
+      const gr = grid.getBoundingClientRect(), cr = cell.getBoundingClientRect();
+      Object.assign(editor.style, { left: `${cr.left - gr.left + grid.scrollLeft}px`, top: `${cr.top - gr.top + grid.scrollTop}px`, minWidth: `${cr.width}px`, height: `${cr.height}px` });
+      editor.value = initial ?? rawOf(sel.r, sel.c);
+      editor.classList.remove('hidden'); editor.focus();
+      editor.setSelectionRange(editor.value.length, editor.value.length);
+    }
+    function commit() {
+      if (!editing) return;
+      const { r, c } = editing; editing = null;
+      editor.classList.add('hidden');
+      const v = editor.value;
+      if (v !== rawOf(r, c)) setCells([[r, c, v]]);
+      grid.focus({ preventScroll: true });
+    }
+    function cancel() { editing = null; editor.classList.add('hidden'); grid.focus({ preventScroll: true }); }
+    function hideEditorIfOff() { /* trình sửa nằm trong vùng cuộn nên tự đi theo ô */ }
+    const wantsRef = () => editing && /^=/.test(editor.value) && /[=(,+\-*/^&<>:]\s*$/.test(editor.value.slice(0, editor.selectionStart));
+    editor.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') { e.preventDefault(); commit(); go(sel.r + (e.shiftKey ? -1 : 1), sel.c); }
+      else if (e.key === 'Tab') { e.preventDefault(); commit(); go(sel.r, sel.c + (e.shiftKey ? -1 : 1)); }
+      else if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); cancel(); }
+    });
+    editor.addEventListener('input', () => { fx.value = editor.value; });
+    editor.addEventListener('blur', () => setTimeout(() => { if (editing && document.activeElement !== editor && document.activeElement !== fx) commit(); }, 0));
+    fx.addEventListener('focus', () => { if (!D.canEdit) return; if (!editing) { editing = { r: sel.r, c: sel.c }; editor.value = rawOf(sel.r, sel.c); } });
+    fx.addEventListener('input', () => { editor.value = fx.value; });
+    fx.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') { e.preventDefault(); editor.value = fx.value; commit(); go(sel.r + 1, sel.c); }
+      else if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); fx.value = rawOf(sel.r, sel.c); cancel(); }
+    });
+    nameBox.addEventListener('keydown', (e) => {
+      if (e.key !== 'Enter') return; e.preventDefault();
+      const mm = /^\s*([A-Za-z]{1,3})(\d{1,5})\s*$/.exec(nameBox.value); if (mm) go(Number(mm[2]) - 1, colNum(mm[1]));
+      grid.focus({ preventScroll: true });
+    });
+    // chuột: chọn ô, kéo chọn vùng, bấm khi đang gõ công thức thì chèn địa chỉ ô
+    let dragging = false;
+    grid.addEventListener('mousedown', (e) => {
+      const cell = e.target.closest('td'); const th = e.target.closest('th');
+      if (!cell && !th) return;
+      if (cell) {
+        const [r, c] = cell.dataset.k.split(',').map(Number);
+        if (wantsRef()) { e.preventDefault(); const ref = `${colName(c)}${r + 1}`; const p = editor.selectionStart; editor.value = editor.value.slice(0, p) + ref + editor.value.slice(editor.selectionEnd); fx.value = editor.value; editor.focus(); editor.setSelectionRange(p + ref.length, p + ref.length); return; }
+        if (editing) commit();
+        e.preventDefault(); grid.focus({ preventScroll: true });
+        go(r, c, e.shiftKey); dragging = true;
+      } else if (th.dataset.c != null && !editing) { anchor = { r: 0, c: Number(th.dataset.c) }; sel = { r: Math.max(sh().rows - 1, 0), c: Number(th.dataset.c) }; paintSel(); }
+      else if (th.dataset.r != null && !editing) { anchor = { r: Number(th.dataset.r), c: 0 }; sel = { r: Number(th.dataset.r), c: Math.max(sh().cols - 1, 0) }; paintSel(); }
+    });
+    grid.addEventListener('mouseover', (e) => { if (!dragging) return; const cell = e.target.closest('td'); if (!cell) return; const [r, c] = cell.dataset.k.split(',').map(Number); anchor ||= { ...sel }; sel = { r, c }; paintSel(); });
+    const up = () => { dragging = false; }; addEventListener('mouseup', up); D.off.push(() => removeEventListener('mouseup', up));
+    grid.addEventListener('dblclick', (e) => { if (e.target.closest('td')) startEdit(); });
+    grid.addEventListener('keydown', (e) => {
+      if (editing || e.target !== grid) return;
+      const k = e.key; const mod = e.ctrlKey || e.metaKey;
+      const mv = { ArrowUp: [-1, 0], ArrowDown: [1, 0], ArrowLeft: [0, -1], ArrowRight: [0, 1] }[k];
+      if (mv) { e.preventDefault(); return go(sel.r + mv[0], sel.c + mv[1], e.shiftKey); }
+      if (k === 'Enter') { e.preventDefault(); return e.shiftKey ? go(sel.r - 1, sel.c) : startEdit(); }
+      if (k === 'Tab') { e.preventDefault(); return go(sel.r, sel.c + (e.shiftKey ? -1 : 1)); }
+      if (k === 'F2') { e.preventDefault(); return startEdit(); }
+      if (k === 'Delete' || k === 'Backspace') { e.preventDefault(); const g = range(); const list = []; for (let r = g.r0; r <= g.r1; r++) for (let c = g.c0; c <= g.c1; c++) if (rawOf(r, c) !== '') list.push([r, c, '']); return setCells(list); }
+      if (mod && k.toLowerCase() === 'a') { e.preventDefault(); anchor = { r: 0, c: 0 }; sel = { r: Math.max(sh().rows - 1, 0), c: Math.max(sh().cols - 1, 0) }; return paintSel(); }
+      if (!mod && k.length === 1) { e.preventDefault(); startEdit(k); }
+    });
+    // sao chép / dán dạng bảng (tương thích Excel, Google Sheets)
+    document.addEventListener('copy', onCopy); document.addEventListener('paste', onPaste); document.addEventListener('cut', onCut);
+    D.off.push(() => { document.removeEventListener('copy', onCopy); document.removeEventListener('paste', onPaste); document.removeEventListener('cut', onCut); });
+    function onCopy(e) {
+      if (document.activeElement !== grid) return;
+      const g = range(); const rows = [];
+      for (let r = g.r0; r <= g.r1; r++) { const row = []; for (let c = g.c0; c <= g.c1; c++) row.push(show(calc.value(si, r, c))); rows.push(row.join('\t')); }
+      e.clipboardData.setData('text/plain', rows.join('\n')); e.preventDefault();
+    }
+    function onCut(e) { if (document.activeElement !== grid) return; onCopy(e); const g = range(); const list = []; for (let r = g.r0; r <= g.r1; r++) for (let c = g.c0; c <= g.c1; c++) list.push([r, c, '']); setCells(list); }
+    function onPaste(e) {
+      if (document.activeElement !== grid || !D.canEdit) return;
+      const text = e.clipboardData.getData('text/plain'); if (!text) return; e.preventDefault();
+      const rows = text.replace(/\r/g, '').replace(/\n$/, '').split('\n').slice(0, 2000).map((l) => l.split('\t').slice(0, 100));
+      const list = []; rows.forEach((row, i) => row.forEach((v, j) => list.push([sel.r + i, sel.c + j, v])));
+      setCells(list.filter(([r, c]) => r < 5000 && c < 104));
+      anchor = { ...sel }; sel = { r: sel.r + rows.length - 1, c: sel.c + Math.max(...rows.map((r) => r.length)) - 1 };
+      if (sel.r >= nRows || sel.c >= nCols) build(); else paintSel();
+    }
+    build();
+    grid.focus({ preventScroll: true });
+  }
+
+  // ================= Văn bản Word =================
+  function docUI(D, body) {
+    const { ctx, m } = D; const { t, h, socket } = ctx;
+    const st = D.state;
+    const ed = h('div', { class: 'de-page', contenteditable: D.canEdit ? 'true' : 'false', spellcheck: 'false' });
+    const cmd = (c, v) => () => { ed.focus(); document.execCommand(c, false, v); queue(); };
+    const B = (label, title, fn, cls = '') => h('button', { class: `de-tb ${cls}`, title, onmousedown: (e) => e.preventDefault(), onclick: fn }, label);
+    const fmtSel = h('select', { class: 'de-fmt', title: t('de.style'), onchange: (e) => { cmd('formatBlock', e.target.value)(); e.target.value = 'p'; } },
+      h('option', { value: 'p' }, t('de.normal')), h('option', { value: 'h1' }, t('de.h1')), h('option', { value: 'h2' }, t('de.h2')), h('option', { value: 'h3' }, t('de.h3')), h('option', { value: 'blockquote' }, t('de.quote')));
+    const bar = h('div', { class: 'de-toolbar glass' },
+      B('↶', t('de.undo'), cmd('undo')), B('↷', t('de.redo'), cmd('redo')), h('i', { class: 'sep' }), fmtSel, h('i', { class: 'sep' }),
+      B(h('b', {}, 'B'), t('de.bold'), cmd('bold')), B(h('i', {}, 'I'), t('de.italic'), cmd('italic')), B(h('u', {}, 'U'), t('de.underline'), cmd('underline')), B(h('s', {}, 'S'), t('de.strike'), cmd('strikeThrough')),
+      h('i', { class: 'sep' }), B('•≡', t('de.bullets'), cmd('insertUnorderedList')), B('1.≡', t('de.numbers'), cmd('insertOrderedList')),
+      h('i', { class: 'sep' }), B('⯇≡', t('de.left'), cmd('justifyLeft')), B('≡', t('de.center'), cmd('justifyCenter')), B('≡⯈', t('de.right'), cmd('justifyRight')), B('☰', t('de.justify'), cmd('justifyFull')),
+      h('i', { class: 'sep' }), B('⊞', t('de.table'), () => { ed.focus(); document.execCommand('insertHTML', false, '<table><tbody><tr><td><br></td><td><br></td><td><br></td></tr><tr><td><br></td><td><br></td><td><br></td></tr></tbody></table><p><br></p>'); queue(); }),
+      B('—', t('de.hr'), () => { ed.focus(); document.execCommand('insertHorizontalRule'); queue(); }),
+      B('⌫ƒ', t('de.clearFmt'), cmd('removeFormat')));
+    body.replaceChildren(h('div', { class: 'de-doc' }, D.canEdit ? bar : '', h('div', { class: 'de-scroll' }, ed)));
+    document.execCommand('defaultParagraphSeparator', false, 'p');
+    document.execCommand('styleWithCSS', false, false);
+
+    const newId = () => Math.random().toString(36).slice(2, 10);
+    const outer = (el) => { const c = el.cloneNode(true); c.removeAttribute('data-b'); c.removeAttribute('data-who'); c.classList.remove('rsel'); if (!c.classList.length) c.removeAttribute('class'); c.style.removeProperty('--rc'); if (!c.getAttribute('style')) c.removeAttribute('style'); return c.outerHTML; };
+    const mk = (id, html) => { const tpl = document.createElement('template'); tpl.innerHTML = html || '<p><br></p>'; let el = tpl.content.firstElementChild; if (!el) { el = document.createElement('p'); el.innerHTML = '<br>'; } el.dataset.b = id; return el; };
+    let snap = new Map();
+    function render() {
+      ed.replaceChildren(...st.order.map((id) => mk(id, st.blocks[id])));
+      snap = new Map([...ed.children].map((el) => [el.dataset.b, outer(el)]));
+    }
+    render();
+    // gom thay đổi: chuẩn hoá khối, gửi khối đổi và thứ tự mới
+    let qT = null;
+    const queue = () => { clearTimeout(qT); qT = setTimeout(sync, 260); };
+    function normalize() {
+      for (const n of [...ed.childNodes]) {
+        if (n.nodeType === 3) { if (!n.textContent.trim()) { n.remove(); continue; } const p = document.createElement('p'); n.replaceWith(p); p.append(n); }
+        else if (n.nodeType === 1 && /^(BR|SPAN|B|I|U|STRONG|EM|A|FONT)$/.test(n.tagName)) { const p = document.createElement('p'); n.replaceWith(p); p.append(n); }
+      }
+      const seen = new Set();
+      for (const el of ed.children) { if (!el.dataset.b || seen.has(el.dataset.b)) el.dataset.b = newId(); seen.add(el.dataset.b); }
+      if (!ed.children.length) { const p = mk(newId(), '<p><br></p>'); ed.append(p); }
+    }
+    function sync() {
+      clearTimeout(qT); if (!D.canEdit) return;
+      normalize();
+      const order = [...ed.children].map((el) => el.dataset.b);
+      const blocks = {};
+      for (const el of ed.children) { const o = outer(el); if (snap.get(el.dataset.b) !== o) blocks[el.dataset.b] = o; }
+      const orderChanged = order.length !== st.order.length || order.some((id, i) => st.order[i] !== id);
+      if (!orderChanged && !Object.keys(blocks).length) return;
+      for (const [id, o] of Object.entries(blocks)) { st.blocks[id] = o; }
+      st.order = order;
+      snap = new Map([...ed.children].map((el) => [el.dataset.b, outer(el)]));
+      socket.emit('doc-blocks', { msgId: m.id, order: orderChanged ? order : undefined, blocks });
+      D.touched();
+    }
+    D.flush = sync;
+    let lastType = { b: null, t: 0 };
+    const typing = (id) => lastType.b === id && Date.now() - lastType.t < 4000;
+    ed.addEventListener('input', () => { lastType = { b: caretBlock(), t: Date.now() }; queue(); });
+    ed.addEventListener('paste', (e) => { // dán chữ thuần để tránh rác định dạng từ trang web
+      const html = e.clipboardData.getData('text/html'); const text = e.clipboardData.getData('text/plain');
+      if (!html && !text) return; e.preventDefault();
+      if (html) { const tpl = document.createElement('template'); tpl.innerHTML = html; tpl.content.querySelectorAll('script,style,meta,link,img,iframe,svg').forEach((x) => x.remove()); tpl.content.querySelectorAll('*').forEach((x) => { for (const a of [...x.attributes]) if (!/^(href|colspan)$/.test(a.name)) x.removeAttribute(a.name); }); document.execCommand('insertHTML', false, tpl.innerHTML); }
+      else document.execCommand('insertText', false, text);
+      queue();
+    });
+    const caretBlock = () => { const s = getSelection(); if (!s.rangeCount || !ed.contains(s.anchorNode)) return null; let n = s.anchorNode; while (n && n.parentNode !== ed) n = n.parentNode; return n?.dataset?.b || null; };
+    let lastB = null;
+    const onSelChange = () => { const b = caretBlock(); if (b && b !== lastB) { lastB = b; socket.emit('doc-sel', { msgId: m.id, sel: { b } }); applyHeld(); } };
+    document.addEventListener('selectionchange', onSelChange); D.off.push(() => document.removeEventListener('selectionchange', onSelChange));
+    // thay đổi của người khác: khối mình đang gõ thì giữ lại, áp khi con trỏ rời khối
+    const held = {};
+    function applyHeld() { const cur = caretBlock(); for (const id of Object.keys(held)) if (id !== cur || !typing(id)) { const el = ed.querySelector(`[data-b="${CSS.escape(id)}"]`); if (el && outer(el) === snap.get(id)) { const n = mk(id, held[id]); el.replaceWith(n); snap.set(id, outer(n)); } delete held[id]; } paintRemote(); }
+    D.remoteBlocks = (p) => {
+      sync();
+      const cur = document.activeElement === ed ? caretBlock() : null;
+      for (const [id, html] of Object.entries(p.blocks || {})) {
+        st.blocks[id] = html;
+        const el = ed.querySelector(`[data-b="${CSS.escape(id)}"]`);
+        if (el && id === cur && typing(id)) { held[id] = html; setTimeout(applyHeld, 4200); continue; }
+        const n = mk(id, html);
+        if (el) el.replaceWith(n); else ed.append(n);
+        snap.set(id, outer(n));
+      }
+      if (p.order) {
+        st.order = p.order;
+        const map = new Map([...ed.children].map((el) => [el.dataset.b, el]));
+        let prev = null;
+        for (const id of p.order) {
+          let el = map.get(id);
+          if (!el) { el = mk(id, st.blocks[id]); snap.set(id, outer(el)); }
+          map.delete(id);
+          const want = prev ? prev.nextSibling : ed.firstChild;
+          if (want !== el) ed.insertBefore(el, want);
+          prev = el;
+        }
+        for (const [id, el] of map) { if (id === cur) continue; el.remove(); snap.delete(id); }
+      }
+      paintRemote(); D.touched(p.by);
+    };
+    const remote = new Map();
+    D.remoteSel = (p) => { if (p.sel?.b) remote.set(p.id, { b: p.sel.b, name: p.name, color: p.color }); paintRemote(); };
+    D.onViewers = (list) => { const ids = new Set(list.map((u) => u.id)); for (const id of [...remote.keys()]) if (!ids.has(id)) remote.delete(id); paintRemote(); };
+    function paintRemote() {
+      for (const x of ed.querySelectorAll('.rsel')) { x.classList.remove('rsel'); x.style.removeProperty('--rc'); x.removeAttribute('data-who'); if (!x.classList.length) x.removeAttribute('class'); if (!x.getAttribute('style')) x.removeAttribute('style'); }
+      for (const p of remote.values()) { const el = ed.querySelector(`[data-b="${CSS.escape(p.b)}"]`); if (el) { el.classList.add('rsel'); el.style.setProperty('--rc', p.color || '#7c4dff'); el.dataset.who = p.name; } }
+    }
+    if (D.canEdit) ed.focus();
+  }
+
+  window.PMDoc = { open, close, event, isOffice, current: () => D };
+})();

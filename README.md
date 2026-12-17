@@ -61,6 +61,7 @@ Tuỳ chọn khác:
 - **Hỏi AI** (tab Biên bản): hỏi về nội dung các cuộc họp của phòng, AI chỉ trả lời theo dữ liệu đã ghi.
 - **Việc cần làm**: AI lấy việc từ biên bản kèm người phụ trách và hạn; tự nhắc qua email/Zalo trước hạn 1 ngày và khi quá hạn.
 - **Bảng trắng PDF**: AI rà tài liệu và đề xuất góp ý; *Xuất bản đã sửa* tạo bản PDF mới áp dụng các đề xuất được chấp nhận, kèm trang tổng hợp; nút *So sánh* xem trước/sau. Khung chat nhóm hiện bên phải khi mở bảng trắng (bật/tắt, kéo mép để chỉnh độ rộng); có nút thu nhỏ bảng trắng thành thẻ góc màn hình.
+- **Sửa chung Word / Excel**: file .docx, .xlsx, .csv gửi trong chat có nút *Mở để sửa cùng*. Excel: bảng tính có công thức (SUM, AVERAGE, IF, VLOOKUP, SUMIF…), sao chép/dán từ Excel, nhiều trang tính; giữ nguyên định dạng file gốc. Word: gõ chữ, tiêu đề, đậm/nghiêng/gạch, danh sách, căn lề, bảng. Mọi người thấy thay đổi và vị trí của nhau ngay; *Tải xuống* hoặc *Lưu bản mới* (gửi vào chat). Bản Word lưu lại không giữ ảnh và định dạng phức tạp của file gốc.
 - **Rê chuột vào tên người** (ô video, danh sách thành viên, tin nhắn) để mở nhanh nhắn riêng, gắn thẻ hoặc các thao tác khác.
 - **Từ điển thuật ngữ** (trang quản trị): thuật ngữ công ty dùng chung cho mọi bản dịch AI.
 - **Zalo**: mời họp, nhắc lịch, nhắc việc qua Zalo ZNS. Cần Zalo Official Account đã xác thực, đăng ký ZNS và mẫu tin được duyệt (tham số đặt tên `name`, `title`, `time`, `link`, `task`, `deadline`); nhập token và mã mẫu ở trang quản trị → Khóa API.
