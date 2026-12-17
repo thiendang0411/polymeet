@@ -260,3 +260,118 @@ mark { background: #ffe6a8; padding: 0 2px; border-radius: 3px; }
   .ph h1 { font-size: 21px; }
   .tbl .hide-sm { display: none; }
 }
+
+/* =====================================================================
+   Giao diện "kính mờ" đồng bộ với trang PolyMeet bên ngoài
+   ===================================================================== */
+:root {
+  --bg: #e8eaef; --surface: rgba(255,255,255,.62); --line: rgba(20,25,40,.09); --line2: rgba(20,25,40,.06);
+  --text: #1d1d1f; --muted: #6e6e73; --faint: #8e8e93;
+  --accent: #ff9f0a; --accent-bg: rgba(255,214,140,.32); --accent-ink: #8a4b00;
+  --ok: #1f8f45; --ok-bg: rgba(48,177,88,.14); --warn: #a15c00; --warn-bg: rgba(255,159,10,.16); --bad: #d92d20; --bad-bg: rgba(255,59,48,.11); --info: #0a64d8; --info-bg: rgba(10,132,255,.11);
+  --radius: 22px;
+  --glass: linear-gradient(160deg, rgba(255,255,255,.78), rgba(255,255,255,.5));
+  --glass-blur: blur(30px) saturate(190%);
+  --glass-rim: inset 0 1px 0 rgba(255,255,255,.95), inset 0 0 0 1px rgba(255,255,255,.55);
+  --shadow: var(--glass-rim), 0 1px 2px rgba(20,25,40,.04), 0 10px 30px rgba(30,35,55,.08);
+  --amber-grad: linear-gradient(180deg, rgba(255,204,92,.96) 0%, rgba(255,159,10,.94) 52%, rgba(245,124,0,.96) 100%);
+  --amber-rim: inset 0 1px 0 rgba(255,255,255,.75), inset 0 -2px 6px rgba(190,85,0,.25);
+  --amber-glow: 0 2px 4px rgba(214,110,0,.18), 0 10px 26px rgba(255,140,0,.3);
+  --ink-grad: linear-gradient(180deg, #3a3a3f, #1d1d1f);
+}
+html, body { background: var(--bg); }
+body::before, body::after, .shell::before { content: ''; position: fixed; z-index: -1; border-radius: 50%; filter: blur(80px); pointer-events: none; }
+body::before { width: 46vw; height: 46vw; left: -12vw; top: -14vw; background: #c9d8ff; opacity: .9; }
+body::after { width: 40vw; height: 40vw; right: -10vw; bottom: -14vw; background: #cdeee6; opacity: .9; }
+.shell::before { width: 30vw; height: 30vw; right: 22vw; top: -8vw; background: #f3d9e6; opacity: .75; }
+.shell { position: relative; isolation: isolate; }
+a { color: var(--info); }
+
+/* thanh bên dạng kính */
+.side { background: var(--glass); backdrop-filter: var(--glass-blur); -webkit-backdrop-filter: var(--glass-blur); color: var(--text);
+  margin: 12px 0 12px 12px; height: calc(100vh - 24px); top: 12px; border-radius: 26px; box-shadow: var(--shadow); }
+.brand b { color: var(--text); }
+.brand small { color: var(--muted); }
+.logo { background: var(--amber-grad); box-shadow: var(--amber-rim), var(--amber-glow); border-radius: 12px; }
+.nav-h { color: var(--faint); }
+.nav a { color: #3a3a3f; border-radius: 14px; padding: 10px 12px; transition: background .15s, color .15s; }
+.nav a i { opacity: .7; }
+.nav a:hover { background: rgba(255,255,255,.75); color: var(--text); box-shadow: inset 0 1px 0 #fff; }
+.nav a.on { background: var(--amber-grad); color: #fff; box-shadow: var(--amber-rim), 0 6px 16px rgba(255,140,0,.25); text-shadow: 0 1px 1px rgba(150,70,0,.3); }
+.nav a.on i { opacity: 1; }
+.nav .pill { background: #ff3b30; }
+.nav a.on .pill { background: #fff; color: var(--accent-ink); text-shadow: none; }
+.side-foot { border-top: 1px solid var(--line); }
+.who { color: var(--muted); }
+.who b { color: var(--text); }
+.side .btn.ghost { color: var(--text); border-color: var(--line); }
+.side .btn.ghost:hover { background: rgba(255,255,255,.8); }
+
+/* thanh trên */
+.top { background: transparent; backdrop-filter: none; border-bottom: 0; height: 68px; }
+.top-title { font-size: 16px; font-weight: 700; }
+.main { padding-top: 8px; }
+.ph h1 { font-size: 26px; letter-spacing: -.02em; }
+
+/* thẻ kính */
+.card { background: var(--glass); backdrop-filter: var(--glass-blur); -webkit-backdrop-filter: var(--glass-blur); border: 0; border-radius: var(--radius); box-shadow: var(--shadow); }
+.card-h { border-bottom: 1px solid var(--line2); padding: 16px 20px; }
+.card-b { padding: 18px 20px; }
+.kpi { padding: 16px 18px; }
+.kpi .v { font-size: 28px; }
+.kpi.hot { background: linear-gradient(160deg, rgba(255,236,200,.92), rgba(255,214,140,.55)); }
+.kpi.hot .v { color: var(--accent-ink); }
+
+/* bảng */
+.tbl th { background: rgba(255,255,255,.45); border-bottom: 1px solid var(--line); color: var(--faint); }
+.tbl td { border-bottom: 1px solid var(--line2); }
+.tbl tr.click:hover td { background: rgba(255,255,255,.6); }
+.toolbar { background: rgba(255,255,255,.35); border-bottom: 1px solid var(--line2); }
+
+/* nút */
+.btn { height: 38px; padding: 0 16px; border-radius: 99px; border: 1px solid rgba(255,255,255,.8); background: linear-gradient(180deg, rgba(255,255,255,.95), rgba(255,255,255,.7));
+  box-shadow: inset 0 1px 0 #fff, 0 1px 2px rgba(0,0,0,.05), 0 4px 12px rgba(30,35,50,.06); transition: transform .15s, box-shadow .15s, color .15s; }
+.btn:hover { background: linear-gradient(180deg, #fff, rgba(255,246,230,.9)); color: var(--accent-ink); transform: translateY(-1px); }
+.btn:active { transform: scale(.97); }
+.btn.primary { color: #fff; background: var(--amber-grad); border-color: rgba(255,170,40,.65); box-shadow: var(--amber-rim), var(--amber-glow); text-shadow: 0 1px 1px rgba(150,70,0,.3); }
+.btn.primary:hover { color: #fff; background: var(--amber-grad); box-shadow: var(--amber-rim), 0 4px 8px rgba(214,110,0,.22), 0 16px 34px rgba(255,140,0,.4); }
+.btn.dark { background: var(--ink-grad); border-color: rgba(0,0,0,.6); color: #fff; }
+.btn.dark:hover { color: #fff; background: var(--ink-grad); }
+.btn.danger { color: var(--bad); border-color: rgba(255,59,48,.25); }
+.btn.danger:hover { color: var(--bad); background: rgba(255,235,233,.95); }
+.btn.danger.solid { background: linear-gradient(180deg, #ff5a52, #e5281e); color: #fff; border-color: transparent; }
+.btn.ghost { background: rgba(255,255,255,.4); box-shadow: none; }
+.btn.sm { height: 32px; padding: 0 12px; border-radius: 99px; }
+.icon-btn { border-radius: 12px; border: 1px solid rgba(255,255,255,.8); background: rgba(255,255,255,.75); }
+
+/* biểu mẫu */
+.in, .field input, .field select, .field textarea { height: 42px; border-radius: 14px; border: 1px solid rgba(20,25,40,.1); background: rgba(255,255,255,.82); }
+.in:focus, .field input:focus, .field select:focus, .field textarea:focus { border-color: rgba(255,159,10,.7); box-shadow: 0 0 0 4px rgba(255,159,10,.16); background: #fff; }
+.sw input:checked + span { background: linear-gradient(180deg, #4cd964, #30b158); }
+.tabs { border-bottom: 0; gap: 6px; padding: 4px; background: rgba(255,255,255,.45); border-radius: 99px; width: fit-content; max-width: 100%; box-shadow: inset 0 1px 2px rgba(0,0,0,.04); }
+.tabs button { border: 0; margin: 0; padding: 8px 14px; border-radius: 99px; }
+.tabs button.on { color: #fff; background: var(--amber-grad); box-shadow: var(--amber-rim); }
+.tabs button.on .c { background: rgba(255,255,255,.9); color: var(--accent-ink); }
+.seg { background: rgba(255,255,255,.45); border-radius: 99px; }
+.seg button { border-radius: 99px; }
+.seg button.on { background: #fff; box-shadow: 0 1px 3px rgba(0,0,0,.1); }
+
+/* chi tiết phòng, nhật ký, biểu đồ */
+.mini-stats div { background: rgba(255,255,255,.55); border-radius: 16px; box-shadow: inset 0 1px 0 #fff; }
+.bars .b i { background: var(--amber-grad); border-radius: 8px 8px 3px 3px; }
+.bars .b i.z { background: rgba(20,25,40,.08); }
+.menu { background: rgba(255,255,255,.92); backdrop-filter: var(--glass-blur); -webkit-backdrop-filter: var(--glass-blur); border: 1px solid rgba(255,255,255,.8); border-radius: 16px; box-shadow: 0 16px 40px rgba(30,35,55,.18); }
+.menu button { border-radius: 10px; }
+.menu button:hover { background: rgba(255,236,200,.7); }
+.hist-item:hover { background: rgba(255,255,255,.55); }
+.hist-item.on { background: rgba(255,236,200,.65); box-shadow: inset 3px 0 0 var(--accent); }
+.note, .alert { border-radius: 14px; }
+.modal { background: rgba(30,35,50,.35); backdrop-filter: blur(6px); }
+.modal-box { background: linear-gradient(160deg, rgba(255,255,255,.96), rgba(255,255,255,.86)); backdrop-filter: var(--glass-blur); border-radius: 24px; }
+.toast { background: rgba(29,29,31,.9); backdrop-filter: blur(20px); border-radius: 14px; }
+.toast.ok { background: rgba(31,143,69,.94); }
+.toast.bad { background: rgba(217,45,32,.94); }
+@media (max-width: 900px) {
+  .side { margin: 0; height: 100vh; top: 0; border-radius: 0 26px 26px 0; background: linear-gradient(160deg, rgba(255,255,255,.96), rgba(255,255,255,.88)); }
+  body.nav-open .scrim { background: rgba(30,35,50,.3); backdrop-filter: blur(4px); }
+}

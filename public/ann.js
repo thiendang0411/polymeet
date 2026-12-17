@@ -1,6 +1,10 @@
-/* PolyMeet — chú thích trực tiếp lên ảnh, realtime cho cả phòng.
-   Bút vẽ, bút dạ quang, gạch dưới, mũi tên, khung, khoanh tròn, chữ (tự dịch), ghim bình luận (tự dịch),
-   bút laser, tẩy, hoàn tác, phóng to/thu nhỏ/kéo, thấy con trỏ & nét đang vẽ của người khác, tải về, gửi bản đã chú thích vào chat. */
+/* PolyMeet — Bảng trắng: cùng xem & góp ý trực tiếp trên ảnh và PDF (nhiều trang), realtime cho cả phòng.
+   - Bút, dạ quang, gạch dưới, mũi tên, khung, khoanh, chữ, laser, tẩy, hoàn tác, phóng to/kéo
+   - Góp ý: 📍 bình luận tại 1 điểm, ▢ góp ý cho 1 vùng, ✎ đề xuất sửa (gạch vùng cũ + nội dung thay thế)
+     → hiện thành thẻ ghi chú bên lề, nối bằng đường dẫn tới đúng chỗ; trả lời, đánh dấu đã xử lý, chấp nhận/từ chối
+     → mọi ghi chú và trả lời tự dịch sang ngôn ngữ của từng người
+   - Dẫn dắt: một người dẫn, cả phòng tự cuộn/phóng theo
+   - In / lưu PDF có chú thích kèm bảng tổng hợp góp ý; gửi tóm tắt góp ý vào chat */
 (() => {
   'use strict';
   const NS = 'http://www.w3.org/2000/svg';
@@ -8,23 +12,51 @@
   const pairs = (p) => { const out = []; for (let i = 0; i + 1 < p.length; i += 2) out.push(`${p[i]},${p[i + 1]}`); return out.join(' '); };
   const COLORS = ['#ff3b30', '#ff9f0a', '#ffd60a', '#34c759', '#0a84ff', '#af52de', '#1d1d1f', '#ffffff'];
   const SIZES = [3, 6, 12];
+  const NOTE_TOOLS = new Set(['pin', 'area', 'fix']);
+  const PDF_W = 1200, GAP = 44, MAX_PAGES = 300;
+  const isPdf = (f) => /pdf/.test(f?.mime || '') || /\.pdf$/i.test(f?.name || '');
+  const canOpen = (f) => !!f && (/^image\//.test(f.mime || '') || isPdf(f));
+  const darkText = (c) => c === '#ffffff' || c === '#ffd60a';
   const wrapLines = (txt, n = 28) => {
     const out = []; let line = '';
     for (const w of String(txt).split(/\s+/)) { if ((line + ' ' + w).trim().length > n && line) { out.push(line); line = w; } else line = (line + ' ' + w).trim(); }
     if (line) out.push(line);
     return out.slice(0, 6);
   };
+  const rectOf = (p) => ({ x: Math.min(p[0], p[2]), y: Math.min(p[1], p[3]), w: Math.abs(p[2] - p[0]), h: Math.abs(p[3] - p[1]) });
+  // điểm neo của ghi chú (nơi đường dẫn bắt đầu)
+  const anchorOf = (s) => (s.tool === 'pin' ? { x: s.pts[0], y: s.pts[1] } : (() => { const r = rectOf(s.pts); return { x: r.x + r.w, y: r.y }; })());
 
-  /** Vẽ 1 hình thành phần tử SVG (toạ độ theo pixel ảnh gốc) */
+  let pdfLib = null;
+  async function loadPdfLib() {
+    if (!pdfLib) {
+      pdfLib = await import('/vendor/pdfjs/pdf.min.mjs');
+      pdfLib.GlobalWorkerOptions.workerSrc = '/vendor/pdfjs/pdf.worker.min.mjs';
+    }
+    return pdfLib;
+  }
+  const openPdf = async (url) => (await loadPdfLib()).getDocument({
+    url, cMapUrl: '/vendor/pdfjs/cmaps/', cMapPacked: true, standardFontDataUrl: '/vendor/pdfjs/fonts/', wasmUrl: '/vendor/pdfjs/wasm/',
+  }).promise;
+
+  /** Vẽ 1 hình thành phần tử SVG (toạ độ thế giới) */
   function shapeEl(s, textFor) {
     const p = s.pts || [];
-    const base = { 'data-id': s.id, class: 'shp', stroke: s.color, 'stroke-width': s.w, fill: 'none', 'stroke-linecap': 'round', 'stroke-linejoin': 'round' };
+    const done = s.resolved ? ' done' : '';
+    const base = { 'data-id': s.id, class: `shp${done}`, stroke: s.color, 'stroke-width': s.w, fill: 'none', 'stroke-linecap': 'round', 'stroke-linejoin': 'round' };
+    const badge = (g, x, y, r, label, square) => {
+      g.append(square
+        ? sv('rect', { 'data-id': s.id, x: x - r, y: y - r, width: r * 2, height: r * 2, rx: r * 0.45, fill: s.color, stroke: '#fff', 'stroke-width': r / 4 })
+        : sv('circle', { 'data-id': s.id, cx: x, cy: y, r, fill: s.color, stroke: '#fff', 'stroke-width': r / 4 }));
+      const n = sv('text', { 'data-id': s.id, x, y, 'text-anchor': 'middle', 'dominant-baseline': 'central', fill: darkText(s.color) ? '#1d1d1f' : '#fff', 'font-size': r * 1.1, 'font-weight': 800, 'font-family': 'Arial, sans-serif' });
+      n.textContent = label; g.append(n);
+    };
     switch (s.tool) {
       case 'pen': return sv('polyline', { ...base, points: pairs(p) });
-      case 'hl': return sv('polyline', { ...base, points: pairs(p), 'stroke-opacity': 0.38, 'stroke-linecap': 'square', class: 'shp hl' });
+      case 'hl': return sv('polyline', { ...base, points: pairs(p), 'stroke-opacity': 0.38, 'stroke-linecap': 'square', class: `shp hl${done}` });
       case 'line': return sv('line', { ...base, x1: p[0], y1: p[1], x2: p[2], y2: p[3] });
       case 'arrow': {
-        const g = sv('g', { 'data-id': s.id, class: 'shp' });
+        const g = sv('g', { 'data-id': s.id, class: `shp${done}` });
         const [x1, y1, x2, y2] = p; const a = Math.atan2(y2 - y1, x2 - x1); const L = Math.max(s.w * 3.6, 12);
         g.append(sv('line', { ...base, 'data-id': s.id, x1, y1, x2: x2 - Math.cos(a) * L * 0.6, y2: y2 - Math.sin(a) * L * 0.6 }));
         g.append(sv('polygon', { 'data-id': s.id, fill: s.color, stroke: s.color, 'stroke-width': s.w * 0.4, 'stroke-linejoin': 'round',
@@ -35,72 +67,99 @@
       case 'ellipse': return sv('ellipse', { ...base, cx: (p[0] + p[2]) / 2, cy: (p[1] + p[3]) / 2, rx: Math.abs(p[2] - p[0]) / 2, ry: Math.abs(p[3] - p[1]) / 2, fill: s.color, 'fill-opacity': 0.07 });
       case 'text': {
         const fs = s.w;
-        const t = sv('text', { 'data-id': s.id, class: 'shp txt', x: p[0], y: p[1], fill: s.color, 'font-size': fs, 'font-weight': 700,
+        const t = sv('text', { 'data-id': s.id, class: `shp txt${done}`, x: p[0], y: p[1], fill: s.color, 'font-size': fs, 'font-weight': 700,
           'font-family': 'Be Vietnam Pro, Arial, sans-serif', stroke: s.color === '#ffffff' ? '#1d1d1f' : '#ffffff', 'stroke-width': fs / 6, 'paint-order': 'stroke', 'dominant-baseline': 'hanging' });
         wrapLines(textFor(s)).forEach((ln, i) => { const ts = sv('tspan', { x: p[0], dy: i ? fs * 1.2 : 0 }); ts.textContent = ln; t.append(ts); });
         return t;
       }
       case 'pin': {
-        const r = s.w;
-        const g = sv('g', { 'data-id': s.id, class: 'shp pin' });
-        g.append(sv('circle', { 'data-id': s.id, cx: p[0], cy: p[1], r, fill: s.color, stroke: '#fff', 'stroke-width': r / 4 }));
-        const n = sv('text', { 'data-id': s.id, x: p[0], y: p[1], 'text-anchor': 'middle', 'dominant-baseline': 'central', fill: s.color === '#ffffff' || s.color === '#ffd60a' ? '#1d1d1f' : '#fff', 'font-size': r * 1.1, 'font-weight': 800, 'font-family': 'Arial, sans-serif' });
-        n.textContent = s.n || '•'; g.append(n);
+        const g = sv('g', { 'data-id': s.id, class: `shp pin${done}` });
+        badge(g, p[0], p[1], s.w, s.n || '•');
+        const tt = sv('title'); tt.textContent = `${s.name}: ${textFor(s)}`; g.append(tt);
+        return g;
+      }
+      case 'area':
+      case 'fix': {
+        if (p.length < 4) return sv('g');
+        const r = rectOf(p), fix = s.tool === 'fix';
+        const g = sv('g', { 'data-id': s.id, class: `shp ${s.tool}${done}${fix && s.status === 'rejected' ? ' rejected' : ''}` });
+        g.append(sv('rect', { 'data-id': s.id, x: r.x, y: r.y, width: r.w, height: r.h, rx: s.w * 2, fill: s.color, 'fill-opacity': fix ? 0.13 : 0.07,
+          stroke: s.color, 'stroke-width': s.w, 'stroke-dasharray': fix ? null : `${s.w * 4} ${s.w * 3}` }));
+        if (fix) g.append(sv('line', { 'data-id': s.id, x1: r.x, y1: r.y + r.h / 2, x2: r.x + r.w, y2: r.y + r.h / 2, stroke: s.color, 'stroke-width': Math.max(s.w * 1.1, 1), 'stroke-opacity': 0.8 }));
+        badge(g, r.x + r.w, r.y, s.w * 5, s.n || '•', fix);
         const tt = sv('title'); tt.textContent = `${s.name}: ${textFor(s)}`; g.append(tt);
         return g;
       }
       default: return sv('g');
     }
   }
-  function svg(shapes, W, H, textFor) {
-    const el = sv('svg', { viewBox: `0 0 ${W} ${H}`, preserveAspectRatio: 'none' });
+  /** SVG của các hình, có thể cắt theo 1 trang (y0..y0+H) */
+  function svg(shapes, W, H, textFor, y0 = 0) {
+    const el = sv('svg', { viewBox: `0 ${y0} ${W} ${H}`, preserveAspectRatio: 'none' });
     for (const s of shapes) el.append(shapeEl(s, textFor));
     return el;
   }
 
-  // ================= Trình chú thích =================
+  // ================= Bảng trắng =================
   let E = null; // phiên đang mở
 
   function open(ctx, m) {
     if (E) close();
+    if (!canOpen(m.file)) return ctx.toast(ctx.t('ann.unsupported'));
     const { t, h, icon, socket } = ctx;
     const S = ctx.S;
     const root = document.getElementById('annot');
     const canEdit = ctx.canEdit(m);
-    E = { ctx, m, W: 0, H: 0, scale: 1, tx: 0, ty: 0, fit: 1, tool: canEdit ? 'pen' : 'pan', color: '#ff3b30', size: 1,
-      ptrs: new Map(), drafts: new Map(), cursors: new Map(), lastSend: 0, lastCur: 0, editing: null, space: false, sideOpen: !matchMedia('(max-width: 760px)').matches };
+    const pdf = isPdf(m.file);
+    const narrow = () => matchMedia('(max-width: 760px)').matches;
+    E = { ctx, m, pdf, W: 0, H: 0, pages: [], scale: 1, tx: 0, ty: 0, fit: 1, tool: canEdit ? 'pen' : 'pan', color: '#ff3b30', size: 1,
+      ptrs: new Map(), drafts: new Map(), cursors: new Map(), lastSend: 0, lastCur: 0, lastView: 0, editing: null, space: false,
+      sideOpen: false, margin: !narrow(), filter: 'all', expanded: new Set(), hot: null,
+      presenting: false, presenter: null, following: false, cards: new Map(), listCards: new Map() };
 
     const TOOLS = [
       ['pan', '✋', 'ann.tPan', 'V'], ['pen', '✏️', 'ann.tPen', 'P'], ['hl', '🖍️', 'ann.tHl', 'H'], ['line', '➖', 'ann.tLine', 'L'],
-      ['arrow', '↗️', 'ann.tArrow', 'A'], ['rect', '▭', 'ann.tRect', 'R'], ['ellipse', '◯', 'ann.tEllipse', 'O'],
-      ['text', '🔤', 'ann.tText', 'T'], ['pin', '📍', 'ann.tPin', 'C'], ['laser', '🔴', 'ann.tLaser', 'X'], ['eraser', '🧽', 'ann.tEraser', 'E'],
+      ['arrow', '↗️', 'ann.tArrow', 'A'], ['rect', '▭', 'ann.tRect', 'R'], ['ellipse', '◯', 'ann.tEllipse', 'O'], ['text', '🔤', 'ann.tText', 'T'],
+      ['pin', '📍', 'ann.tPin', 'C'], ['area', '🔲', 'ann.tArea', 'G'], ['fix', '✎', 'ann.tFix', 'S'],
+      ['laser', '🔴', 'ann.tLaser', 'X'], ['eraser', '🧽', 'ann.tEraser', 'E'],
     ].filter(([k]) => canEdit || k === 'pan' || k === 'laser');
 
-    const img = h('img', { src: m.file.url, alt: m.file.name, draggable: 'false' });
+    const pagesLayer = h('div', { class: 'an-pages' });
     const shapesSvg = sv('svg', { class: 'an-shapes' });
     const liveSvg = sv('svg', { class: 'an-live' });
     const cursorLayer = h('div', { class: 'an-cursors' });
-    const world = h('div', { class: 'an-world' }, img, shapesSvg, liveSvg, cursorLayer);
-    const view = h('div', { class: `an-view tool-${E.tool}` }, world, h('div', { class: 'an-loading' }, t('ann.loading')));
-    const toolBtns = TOOLS.map(([k, ic, key, kb]) => h('button', { class: `an-tool${k === E.tool ? ' on' : ''}`, 'data-tool': k, title: `${t(key)} (${kb})`, onclick: () => setTool(k) }, h('span', { class: 'e' }, ic), h('small', {}, t(key))));
+    const world = h('div', { class: 'an-world' }, pagesLayer, shapesSvg, liveSvg, cursorLayer);
+    const linesSvg = sv('svg', { class: 'an-lines' });
+    const cardsLayer = h('div', { class: 'an-cards' });
+    const loading = h('div', { class: 'an-loading' }, h('span', { class: 'spin' }), h('span', {}, t('ann.loading')));
+    const followBar = h('div', { class: 'an-follow glass hidden' });
+    const view = h('div', { class: `an-view tool-${E.tool}${pdf ? ' doc' : ''}` }, world, linesSvg, cardsLayer, followBar, loading);
+    const toolBtns = TOOLS.map(([k, ic, key, kb]) => h('button', { class: `an-tool${k === E.tool ? ' on' : ''}${NOTE_TOOLS.has(k) ? ' note' : ''}`, 'data-tool': k, title: `${t(key)} (${kb})`, onclick: () => setTool(k) }, h('span', { class: 'e' }, ic), h('small', {}, t(key))));
     const colorBtns = COLORS.map((c) => h('button', { class: `an-color${c === E.color ? ' on' : ''}`, style: `--c:${c}`, title: c, onclick: () => { E.color = c; colorBtns.forEach((b) => b.classList.toggle('on', b.title === c)); } }));
     const sizeBtns = SIZES.map((sz, i) => h('button', { class: `an-size${i === E.size ? ' on' : ''}`, title: t('ann.size'), onclick: () => { E.size = i; sizeBtns.forEach((b, j) => b.classList.toggle('on', j === i)); } }, h('i', { style: `width:${sz + 3}px;height:${sz + 3}px` })));
     const zoomLbl = h('span', { class: 'an-zl' }, '100%');
+    const pageLbl = h('span', { class: 'an-pl' }, '');
     const viewersEl = h('div', { class: 'an-viewers' });
     const sideList = h('div', { class: 'an-list' });
-    const sideCount = h('span', { class: 'pill' }, '0');
-    const side = h('aside', { class: `an-side${E.sideOpen ? '' : ' closed'}` },
-      h('div', { class: 'an-side-head' }, h('b', {}, t('ann.notes')), sideCount, h('button', { class: 'icon-btn sm', html: icon('x'), onclick: () => toggleSide(false) })),
+    const countEls = [h('span', { class: 'pill' }, '0'), h('span', { class: 'pill' }, '0')];
+    const filterBtns = ['all', 'open', 'done'].map((k) => h('button', { class: k === E.filter ? 'on' : '', onclick: () => { E.filter = k; filterBtns.forEach((b, i) => b.classList.toggle('on', ['all', 'open', 'done'][i] === k)); renderShapes(); } },
+      t(k === 'all' ? 'ann.fAll' : k === 'open' ? 'ann.fOpen' : 'ann.fDone')));
+    const side = h('aside', { class: 'an-side glass closed' },
+      h('div', { class: 'an-side-head' }, h('b', {}, t('ann.notes')), countEls[1], h('button', { class: 'icon-btn sm', html: icon('x'), onclick: () => toggleSide(false) })),
+      h('div', { class: 'an-filter' }, ...filterBtns),
       h('p', { class: 'hint' }, t(canEdit ? 'ann.notesHint' : 'ann.readOnly')), sideList);
+    const marginBtn = h('button', { class: `btn sm hide-xs${E.margin ? ' on' : ''}`, title: t('ann.marginHint'), onclick: () => { E.margin = !E.margin; marginBtn.classList.toggle('on', E.margin); layoutCards(); } }, '🗒️ ', t('ann.margin'));
+    const presentBtn = h('button', { class: 'btn sm', title: t('ann.presentHint'), onclick: () => setPresenting(!E.presenting) }, '📡 ', h('span', { class: 'hide-xs' }, t('ann.present')));
 
     root.replaceChildren(
       h('div', { class: 'an-head glass' },
-        h('div', { class: 'an-title' }, h('b', {}, t('ann.title')), h('small', {}, `${m.name} · ${m.file.name}`)),
+        h('div', { class: 'an-title' }, h('b', {}, `${pdf ? '📕' : '🖼️'} ${m.file.name}`), h('small', {}, `${t('ann.title')} · ${m.name}`)),
         viewersEl,
         h('div', { class: 'an-actions' },
-          h('button', { class: 'btn sm', onclick: () => toggleSide() }, '💬 ', t('ann.notes'), ' ', sideCount.cloneNode(true)),
-          h('button', { class: 'btn sm hide-xs', onclick: download }, h('span', { html: icon('download') }), t('ann.download')),
-          h('button', { class: 'btn sm accent', onclick: sendToChat }, h('span', { html: icon('send') }), h('span', { class: 'hide-xs' }, t('ann.send'))),
+          presentBtn, marginBtn,
+          h('button', { class: 'btn sm', onclick: () => toggleSide() }, '💬 ', h('span', { class: 'hide-xs' }, t('ann.notes')), ' ', countEls[0]),
+          h('button', { class: 'btn sm hide-xs', title: t(pdf ? 'ann.print' : 'ann.download'), onclick: pdf ? printExport : download }, h('span', { html: icon('download') }), t(pdf ? 'ann.print' : 'ann.download')),
+          h('button', { class: 'btn sm accent', title: t('ann.summaryHint'), onclick: sendSummary }, h('span', { html: icon('send') }), h('span', { class: 'hide-xs' }, t('ann.summary'))),
           h('button', { class: 'icon-btn', title: t('common.close'), html: icon('x'), onclick: close }))),
       h('div', { class: 'an-body' },
         h('div', { class: 'an-tools glass' },
@@ -110,36 +169,84 @@
           ctx.canClear(m) ? h('button', { class: 'an-tool bad', title: t('ann.clear'), onclick: clearAll }, h('span', { class: 'e' }, '🗑️'), h('small', {}, t('ann.clear'))) : ''),
         view, side),
       h('div', { class: 'an-zoom glass' },
+        ...(pdf ? [h('button', { title: t('ann.prevPage'), onclick: () => gotoPage(curPage() - 1) }, '‹'), pageLbl, h('button', { title: t('ann.nextPage'), onclick: () => gotoPage(curPage() + 1) }, '›'), h('i', { class: 'sep' })] : []),
         h('button', { title: t('ann.zoomOut'), onclick: () => zoomBy(1 / 1.25) }, '−'), zoomLbl,
         h('button', { title: t('ann.zoomIn'), onclick: () => zoomBy(1.25) }, '+'),
-        h('button', { title: t('ann.fit'), onclick: fitView }, '⤢'),
-        h('button', { title: '100%', onclick: () => zoomTo(1) }, '1:1')));
+        h('button', { title: t('ann.fit'), onclick: fitView }, '⤢')));
     root.classList.remove('hidden');
     document.body.classList.add('annot-open');
-    Object.assign(E, { root, img, world, view, shapesSvg, liveSvg, cursorLayer, zoomLbl, viewersEl, sideList, sideCount, side, toolBtns });
+    Object.assign(E, { root, world, view, pagesLayer, shapesSvg, liveSvg, cursorLayer, linesSvg, cardsLayer, zoomLbl, pageLbl, viewersEl, sideList, side, toolBtns, followBar });
 
-    img.onload = () => {
-      E.W = img.naturalWidth; E.H = img.naturalHeight;
+    // ---------- nạp nội dung: ảnh hoặc PDF ----------
+    const session = E;
+    const ready = () => {
+      if (E !== session) return;
+      E.W = Math.max(...E.pages.map((p) => p.w)); E.H = E.pages.at(-1).y + E.pages.at(-1).h;
       for (const el of [shapesSvg, liveSvg]) { el.setAttribute('viewBox', `0 0 ${E.W} ${E.H}`); el.setAttribute('width', E.W); el.setAttribute('height', E.H); }
       world.style.width = `${E.W}px`; world.style.height = `${E.H}px`;
-      view.querySelector('.an-loading')?.remove();
+      loading.remove();
       fitView(); renderShapes();
     };
+    if (!pdf) {
+      const img = h('img', { src: m.file.url, alt: m.file.name, draggable: 'false' });
+      img.onload = () => {
+        const w = img.naturalWidth, hh = img.naturalHeight;
+        const el = h('div', { class: 'an-page img', style: `left:0;top:0;width:${w}px;height:${hh}px` }, img);
+        pagesLayer.append(el);
+        E.pages = [{ i: 0, y: 0, w, h: hh, el }]; E.img = img;
+        ready();
+      };
+      img.onerror = () => { ctx.toast(t('ann.unavailable')); close(); };
+    } else {
+      (async () => {
+        try {
+          const doc = await openPdf(m.file.url);
+          if (E !== session) return doc.destroy();
+          E.doc = doc;
+          const n = Math.min(doc.numPages, MAX_PAGES);
+          let y = 0;
+          for (let i = 1; i <= n; i++) {
+            const pg = await doc.getPage(i);
+            if (E !== session) return;
+            const vp = pg.getViewport({ scale: 1 });
+            const w = PDF_W, hh = Math.round(PDF_W * vp.height / vp.width);
+            const cv = h('canvas');
+            const el = h('div', { class: 'an-page', style: `left:0;top:${y}px;width:${w}px;height:${hh}px` }, cv, h('span', { class: 'an-pnum' }, t('ann.page', { n: i })));
+            pagesLayer.append(el);
+            E.pages.push({ i, y, w, h: hh, el, cv, pg, vw: vp.width, res: 0 });
+            y += hh + GAP;
+            if (i % 10 === 0) loading.lastChild.textContent = t('ann.loadingPdf', { p: i, n });
+          }
+          ready();
+        } catch (err) {
+          console.error(err);
+          if (E === session) { ctx.toast(t('ann.pdfFailed')); close(); }
+        }
+      })();
+    }
     socket.emit('ann-open', { msgId: m.id }, (r) => { if (r?.error) { ctx.toast(t('ann.unavailable')); close(); } });
 
     // ---------- tương tác ----------
+    // trình duyệt có thể tự cuộn khung (overflow:hidden) khi focus ô nhập -> giữ nguyên, mình tự quản lý vị trí
+    view.addEventListener('scroll', () => { if (view.scrollTop || view.scrollLeft) { view.scrollTop = 0; view.scrollLeft = 0; } });
     view.addEventListener('pointerdown', onDown);
     view.addEventListener('pointermove', onMove);
     view.addEventListener('pointerup', onUp);
     view.addEventListener('pointercancel', onUp);
     view.addEventListener('pointerleave', () => sendLive('cursor', { x: -1e4, y: -1e4 }, true));
-    view.addEventListener('wheel', (e) => { e.preventDefault(); zoomAt(e.clientX, e.clientY, Math.exp(-e.deltaY * (e.ctrlKey ? 0.01 : 0.0018))); }, { passive: false });
+    view.addEventListener('wheel', (e) => {
+      if (e.target.closest('.an-card, .an-follow')) return;
+      e.preventDefault(); userMoved();
+      if (pdf && !e.ctrlKey && !e.metaKey) { E.tx -= e.shiftKey ? e.deltaY : e.deltaX; E.ty -= e.shiftKey ? 0 : e.deltaY; clampPan(); applyT(); return; }
+      zoomAt(e.clientX, e.clientY, Math.exp(-e.deltaY * (e.ctrlKey ? 0.01 : 0.0018)));
+    }, { passive: false });
     E.onKey = (e) => {
       if (E.editing) return;
-      if (e.key === 'Escape') return close();
       if (e.target.closest?.('input,textarea')) return;
+      if (e.key === 'Escape') return close();
       if (e.key === ' ') { E.space = true; view.classList.add('tool-pan'); e.preventDefault(); return; }
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z') { e.preventDefault(); return undo(); }
+      if (pdf && (e.key === 'PageDown' || e.key === 'PageUp')) { e.preventDefault(); return gotoPage(curPage() + (e.key === 'PageDown' ? 1 : -1)); }
       if (e.key === '+' || e.key === '=') return zoomBy(1.25);
       if (e.key === '-') return zoomBy(1 / 1.25);
       if (e.key === '0') return fitView();
@@ -147,7 +254,7 @@
       if (tl && !e.ctrlKey && !e.metaKey) setTool(tl[0]);
     };
     E.onKeyUp = (e) => { if (e.key === ' ') { E.space = false; view.classList.toggle('tool-pan', E.tool === 'pan'); } };
-    E.onResize = () => fitView();
+    E.onResize = () => { applyT(); };
     addEventListener('keydown', E.onKey);
     addEventListener('keyup', E.onKeyUp);
     addEventListener('resize', E.onResize);
@@ -155,53 +262,114 @@
     function setTool(k) {
       E.tool = k;
       toolBtns.forEach((b) => b.classList.toggle('on', b.dataset.tool === k));
-      view.className = `an-view tool-${k}`;
+      view.className = `an-view tool-${k}${pdf ? ' doc' : ''}`;
     }
-    function toggleSide(on) { E.sideOpen = on ?? !E.sideOpen; side.classList.toggle('closed', !E.sideOpen); }
-    const px = () => SIZES[E.size] / E.scale; // độ dày nét theo pixel ảnh, nhìn trên màn hình luôn bằng nhau
+    function toggleSide(on) { E.sideOpen = on ?? !E.sideOpen; side.classList.toggle('closed', !E.sideOpen); setTimeout(applyT, 0); }
+    const px = () => SIZES[E.size] / E.scale; // độ dày nét theo đơn vị thế giới, nhìn trên màn hình luôn bằng nhau
     function toWorld(e) {
       const r = view.getBoundingClientRect();
       return { x: (e.clientX - r.left - E.tx) / E.scale, y: (e.clientY - r.top - E.ty) / E.scale };
     }
-    function applyT() {
+    function applyT(local) {
+      if (!E) return;
       world.style.transform = `translate(${E.tx}px, ${E.ty}px) scale(${E.scale})`;
       world.style.setProperty('--inv', 1 / E.scale);
-      zoomLbl.textContent = `${Math.round(E.scale * 100)}%`;
+      zoomLbl.textContent = `${Math.round((pdf ? E.scale / E.fit : E.scale) * 100)}%`;
+      if (pdf && E.pages.length) pageLbl.textContent = `${curPage()} / ${E.pages.length}`;
+      layoutCards();
+      clearTimeout(E.rt); E.rt = setTimeout(renderVisible, 90);
+      if (E.presenting && !local) sendView();
+    }
+    function clampPan() {
+      if (!E.W) return;
+      const r = view.getBoundingClientRect();
+      const ww = E.W * E.scale, hh = E.H * E.scale, pad = 80;
+      E.tx = ww < r.width ? Math.min(Math.max(E.tx, -ww + pad), r.width - pad) : Math.min(pad, Math.max(E.tx, r.width - ww - pad));
+      E.ty = Math.min(r.height - pad, Math.max(E.ty, -hh + pad));
     }
     function fitView() {
       if (!E.W) return;
       const r = view.getBoundingClientRect();
-      E.fit = Math.min(r.width / E.W, r.height / E.H) * 0.94;
-      E.scale = E.fit; E.tx = (r.width - E.W * E.scale) / 2; E.ty = (r.height - E.H * E.scale) / 2;
+      if (pdf) { // tài liệu: vừa chiều ngang, chừa chỗ cho ghi chú bên lề
+        const room = E.margin && r.width > 900 ? 300 : 24;
+        E.fit = Math.min((r.width - room - 24) / E.W, 1.4);
+        E.scale = E.fit; E.tx = Math.max(12, (r.width - room - E.W * E.scale) / 2); E.ty = 44;
+      } else {
+        E.fit = Math.min(r.width / E.W, r.height / E.H) * 0.92;
+        E.scale = E.fit; E.tx = (r.width - E.W * E.scale) / 2; E.ty = (r.height - E.H * E.scale) / 2;
+      }
       applyT();
     }
     function zoomAt(cx, cy, f) {
       const r = view.getBoundingClientRect();
-      const ns = Math.min(10, Math.max(E.fit * 0.4, E.scale * f));
+      const ns = Math.min(10, Math.max(E.fit * 0.3, E.scale * f));
       const k = ns / E.scale;
       E.tx = cx - r.left - (cx - r.left - E.tx) * k; E.ty = cy - r.top - (cy - r.top - E.ty) * k; E.scale = ns;
       applyT();
     }
-    function zoomBy(f) { const r = view.getBoundingClientRect(); zoomAt(r.left + r.width / 2, r.top + r.height / 2, f); }
-    function zoomTo(s) { zoomBy(s / E.scale); }
+    function zoomBy(f) { userMoved(); const r = view.getBoundingClientRect(); zoomAt(r.left + r.width / 2, r.top + r.height / 2, f); }
+    // trang đang ở giữa màn hình
+    function curPage() {
+      if (!E.pages.length) return 1;
+      const r = view.getBoundingClientRect();
+      const cy = (r.height / 2 - E.ty) / E.scale;
+      let best = E.pages[0];
+      for (const p of E.pages) if (p.y <= cy) best = p;
+      return best.i || 1;
+    }
+    function gotoPage(n) {
+      if (!pdf || !E.pages.length) return;
+      userMoved();
+      const p = E.pages[Math.max(1, Math.min(E.pages.length, n)) - 1];
+      E.ty = 44 - p.y * E.scale; applyT();
+    }
 
+    // ---------- PDF: chỉ vẽ các trang gần màn hình, nét theo mức phóng ----------
+    let rendering = false;
+    async function renderVisible() {
+      if (!E || !pdf || rendering) return;
+      rendering = true;
+      try {
+        const r = view.getBoundingClientRect();
+        const y0 = -E.ty / E.scale, y1 = y0 + r.height / E.scale, span = r.height / E.scale;
+        const dpr = Math.min(devicePixelRatio || 1, 2);
+        const want = Math.min(3, Math.max(0.5, Math.ceil(E.scale * dpr * 4) / 4));
+        for (const p of E.pages) {
+          if (E !== session) return;
+          const near = p.y + p.h > y0 - span && p.y < y1 + span;
+          if (!near) { if (p.res && (p.y + p.h < y0 - span * 4 || p.y > y1 + span * 4)) { p.cv.width = 0; p.cv.height = 0; p.res = 0; } continue; }
+          if (p.res && Math.abs(p.res - want) < 0.26) continue;
+          const vp = p.pg.getViewport({ scale: (p.w / p.vw) * want });
+          const cv = document.createElement('canvas');
+          cv.width = Math.floor(vp.width); cv.height = Math.floor(vp.height);
+          await p.pg.render({ canvasContext: cv.getContext('2d'), viewport: vp }).promise;
+          if (E !== session) return;
+          cv.className = p.cv.className; p.el.replaceChild(cv, p.cv); p.cv = cv; p.res = want;
+        }
+      } catch (err) { console.warn('pdf render', err); }
+      finally { rendering = false; }
+    }
+
+    // ---------- vẽ / chọn ----------
     function onDown(e) {
       if (!E.W || E.editing) return;
+      if (e.target.closest('.an-card, .an-follow, .an-input')) return;
       view.setPointerCapture(e.pointerId);
       E.ptrs.set(e.pointerId, { x: e.clientX, y: e.clientY });
       if (E.ptrs.size === 2) { // 2 ngón: kéo & phóng to
-        cancelDraw();
+        cancelDraw(); userMoved();
         const [a, b] = [...E.ptrs.values()];
         E.pinch = { d: Math.hypot(a.x - b.x, a.y - b.y), mx: (a.x + b.x) / 2, my: (a.y + b.y) / 2 };
         return;
       }
       const p = toWorld(e);
       const tool = E.space || e.button === 1 ? 'pan' : E.tool;
-      if (tool === 'pan') { E.pan = { x: e.clientX, y: e.clientY, tx: E.tx, ty: E.ty }; view.classList.add('grabbing'); return; }
+      if (tool === 'pan') { userMoved(); E.pan = { x: e.clientX, y: e.clientY, tx: E.tx, ty: E.ty }; view.classList.add('grabbing'); return; }
       if (tool === 'eraser') { erase(e); E.erasing = true; return; }
       if (tool === 'text' || tool === 'pin') { e.preventDefault(); return askText(tool, p, e); }
       if (tool === 'laser') { E.laser = true; laserDot(p, ctx.S.me?.color || '#ff3b30'); sendLive('laser', p, true); return; }
-      E.draw = { tool, color: E.color, w: px() * (tool === 'hl' ? 4 : 1), pts: [r1(p.x), r1(p.y), r1(p.x), r1(p.y)] };
+      const w = NOTE_TOOLS.has(tool) ? 2.4 / E.scale : px() * (tool === 'hl' ? 4 : 1);
+      E.draw = { tool, color: E.color, w, pts: [r1(p.x), r1(p.y), r1(p.x), r1(p.y)], n: '…' };
       drawDraft('me', E.draw);
     }
     function onMove(e) {
@@ -215,8 +383,9 @@
         E.pinch = { d, mx, my };
         return;
       }
+      if (e.target.closest?.('.an-card')) return;
       const p = toWorld(e);
-      if (E.pan) { E.tx = E.pan.tx + e.clientX - E.pan.x; E.ty = E.pan.ty + e.clientY - E.pan.y; applyT(); return; }
+      if (E.pan) { E.tx = E.pan.tx + e.clientX - E.pan.x; E.ty = E.pan.ty + e.clientY - E.pan.y; if (pdf) clampPan(); applyT(); return; }
       if (E.erasing) { erase(e); return; }
       if (E.laser) { laserDot(p, ctx.S.me?.color || '#ff3b30'); sendLive('laser', p); return; }
       if (E.draw) {
@@ -248,6 +417,13 @@
       const big = d.tool === 'pen' || d.tool === 'hl' || Math.hypot(d.pts[2] - d.pts[0], d.pts[3] - d.pts[1]) * E.scale > 6;
       if (!big) { clearDraft('me'); sendLive('end', {}, true); return; }
       if (d.tool === 'pen' || d.tool === 'hl') d.pts = simplify(d.pts, 0.6 / E.scale);
+      if (d.tool === 'area' || d.tool === 'fix') { // vẽ xong vùng -> nhập nội dung góp ý
+        const rr = view.getBoundingClientRect();
+        const R = rectOf(d.pts);
+        const at = { clientX: rr.left + (R.x + R.w) * E.scale + E.tx + 8, clientY: rr.top + R.y * E.scale + E.ty };
+        d.pts = [r1(R.x), r1(R.y), r1(R.x + R.w), r1(R.y + R.h)];
+        return askText(d.tool, null, at, d);
+      }
       commit(d);
     }
     function cancelDraw() { if (E.draw) { E.draw = null; clearDraft('me'); sendLive('end', {}, true); } }
@@ -257,10 +433,11 @@
         if (r?.error) ctx.toast(t(r.error === 'noAnnotate' ? 'ann.noPermission' : 'ann.failed'));
       });
     }
-    function askText(tool, p, e) {
+    function askText(tool, p, e, draft) {
       const r = view.getBoundingClientRect();
-      const inp = h('input', { class: `an-input ${tool}`, maxlength: 500, placeholder: t(tool === 'pin' ? 'ann.pinPh' : 'ann.textPh'),
-        style: `left:${Math.min(e.clientX - r.left, r.width - 260)}px;top:${Math.min(e.clientY - r.top, r.height - 50)}px;--c:${E.color}` });
+      const ph = { pin: 'ann.pinPh', area: 'ann.areaPh', fix: 'ann.fixPh', text: 'ann.textPh' }[tool];
+      const inp = h('textarea', { class: `an-input ${tool}`, rows: 2, maxlength: 1000, placeholder: t(ph),
+        style: `left:${Math.max(8, Math.min(e.clientX - r.left, r.width - 290))}px;top:${Math.max(8, Math.min(e.clientY - r.top, r.height - 90))}px;--c:${E.color}` });
       view.append(inp);
       E.editing = inp;
       setTimeout(() => inp.focus(), 0);
@@ -268,11 +445,12 @@
         if (E.editing !== inp) return;
         E.editing = null; inp.remove();
         const text = inp.value.trim();
-        if (!ok || !text) return;
-        commit({ tool, color: E.color, w: tool === 'pin' ? 15 / E.scale : (18 + E.size * 8) / E.scale, pts: [r1(p.x), r1(p.y)], text });
-        if (tool === 'pin') toggleSide(true);
+        if (!ok || !text) { if (draft) { clearDraft('me'); sendLive('end', {}, true); } return; }
+        if (draft) commit({ ...draft, text });
+        else commit({ tool, color: E.color, w: tool === 'pin' ? 15 / E.scale : (18 + E.size * 8) / E.scale, pts: [r1(p.x), r1(p.y)], text });
+        if (NOTE_TOOLS.has(tool) && (!E.margin || narrow())) toggleSide(true);
       };
-      inp.addEventListener('keydown', (ev) => { ev.stopPropagation(); if (ev.key === 'Enter') done(true); if (ev.key === 'Escape') done(false); });
+      inp.addEventListener('keydown', (ev) => { ev.stopPropagation(); if (ev.key === 'Enter' && !ev.shiftKey) { ev.preventDefault(); done(true); } if (ev.key === 'Escape') done(false); });
       inp.addEventListener('blur', () => done(true));
     }
     function erase(e) {
@@ -280,10 +458,12 @@
       if (!el || !shapesSvg.contains(el)) return;
       const s = ctx.shapes(m.id).find((x) => x.id === el.dataset.id);
       if (!s || s._del) return;
-      if (s.uid !== S.me.uid && !ctx.isMod() && m.uid !== S.me.uid) { ctx.toast(t('ann.onlyOwn')); return; }
+      if (!canDel(s)) { ctx.toast(t('ann.onlyOwn')); return; }
       s._del = true;
       socket.emit('ann-del', { msgId: m.id, id: s.id });
     }
+    const canDel = (s) => s.uid === S.me.uid || ctx.isMod() || m.uid === S.me.uid;
+    const isOwner = () => ctx.isMod() || m.uid === S.me.uid;
     function undo() {
       const mine = ctx.shapes(m.id).filter((s) => s.uid === S.me.uid && !s._del).sort((a, b) => a.ts - b.ts);
       const last = mine[mine.length - 1];
@@ -300,6 +480,40 @@
       socket.emit('ann-live', { msgId: m.id, kind, data: kind === 'draft' ? { tool: data.tool, color: data.color, w: data.w, pts: data.pts } : data });
     }
 
+    // ---------- dẫn dắt: cả phòng xem theo một người ----------
+    function viewNow() {
+      const r = view.getBoundingClientRect();
+      return { x: (r.width / 2 - E.tx) / E.scale, y: (r.height / 2 - E.ty) / E.scale, w: r.width / E.scale };
+    }
+    function sendView(force) {
+      const now = performance.now();
+      if (!force && now - E.lastView < 110) { clearTimeout(E.vt); E.vt = setTimeout(() => sendView(true), 120); return; }
+      E.lastView = now;
+      socket.emit('ann-live', { msgId: m.id, kind: 'view', data: viewNow() });
+    }
+    function setPresenting(on) {
+      E.presenting = on;
+      presentBtn.classList.toggle('on', on);
+      socket.emit('ann-live', { msgId: m.id, kind: 'present', data: { on } });
+      clearInterval(E.pi);
+      if (on) { E.presenter = null; E.following = false; sendView(true); E.pi = setInterval(() => sendView(true), 2500); ctx.toast(t('ann.presentingToast')); }
+      renderFollow();
+    }
+    function userMoved() { if (E.following) { E.following = false; renderFollow(); } }
+    function renderFollow() {
+      followBar.classList.toggle('hidden', !E.presenting && !E.presenter);
+      if (E.presenting) followBar.replaceChildren(h('span', { class: 'dot-live' }), h('span', {}, t('ann.presenting')), h('button', { class: 'btn sm', onclick: () => setPresenting(false) }, t('ann.stopPresent')));
+      else if (E.presenter) followBar.replaceChildren(h('span', { class: 'dot-live' }), h('span', {}, t(E.following ? 'ann.following' : 'ann.notFollowing', { name: E.presenter.name })),
+        h('button', { class: 'btn sm accent', onclick: () => { E.following = !E.following; renderFollow(); if (E.following && E.lastPV) followTo(E.lastPV); } }, t(E.following ? 'ann.unfollow' : 'ann.follow')));
+    }
+    function followTo(d) {
+      const r = view.getBoundingClientRect();
+      E.scale = Math.min(10, Math.max(0.02, r.width / d.w));
+      E.tx = r.width / 2 - d.x * E.scale; E.ty = r.height / 2 - d.y * E.scale;
+      world.classList.add('glide'); clearTimeout(E.gt); E.gt = setTimeout(() => world.classList.remove('glide'), 260);
+      applyT(true);
+    }
+
     // ---------- vẽ ----------
     function drawDraft(key, d) {
       clearDraft(key);
@@ -313,41 +527,173 @@
       c.style.filter = `drop-shadow(0 0 ${6 / E.scale}px ${color})`;
       liveSvg.append(c); setTimeout(() => c.remove(), 900);
     }
+    const pageOf = (s) => { if (!pdf) return 1; const y = anchorOf(s).y; let n = 1; for (const p of E.pages) if (p.y <= y + 1) n = p.i; return n; };
+    const notesAll = () => ctx.shapes(m.id).filter((s) => !s._del && NOTE_TOOLS.has(s.tool)).sort((a, b) => (a.n || 0) - (b.n || 0));
+    const passFilter = (s) => E.filter === 'all' || (E.filter === 'open' ? !s.resolved : s.resolved);
+    const fmtT = (ts) => new Date(ts).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', hour12: false });
+
     E.renderShapes = renderShapes;
     function renderShapes() {
       if (!E || !E.W) return;
       const list = ctx.shapes(m.id).filter((s) => !s._del);
       shapesSvg.replaceChildren(...list.map((s) => shapeEl(s, ctx.annText)));
-      // danh sách bình luận / chữ (đã dịch sang ngôn ngữ của từng người)
-      const notes = list.filter((s) => s.tool === 'pin' || s.tool === 'text').sort((a, b) => a.ts - b.ts);
-      E.root.querySelectorAll('.an-head .pill').forEach((x) => { x.textContent = notes.length; });
-      sideCount.textContent = notes.length;
-      sideList.replaceChildren(...(notes.length ? notes.map((s) => {
-        const tx = ctx.annText(s);
-        const canDel = s.uid === S.me.uid || ctx.isMod() || m.uid === S.me.uid;
-        return h('div', { class: 'an-note', onclick: () => focusOn(s) },
-          h('span', { class: 'n', style: `background:${s.color}` }, s.tool === 'pin' ? s.n : 'T'),
-          h('div', { class: 'b' },
-            h('div', { class: 'who' }, h('b', {}, s.uid === S.me.uid ? t('people.you') : s.name), h('small', {}, new Date(s.ts).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }))),
-            h('div', { class: 'tx' }, tx),
-            tx !== s.text ? h('div', { class: 'or' }, `${s.lang?.toUpperCase()} · ${s.text}`) : ''),
-          canDel ? h('button', { class: 'icon-btn sm', title: t('chat.delete'), html: icon('trash'), onclick: (ev) => { ev.stopPropagation(); socket.emit('ann-del', { msgId: m.id, id: s.id }); } }) : '');
-      }) : [h('div', { class: 'empty-mini' }, t('ann.noNotes'))]));
+      if (E.hot) shapesSvg.querySelector(`[data-id="${E.hot}"]`)?.classList.add('hot');
+      const notes = notesAll();
+      const open = notes.filter((s) => !s.resolved).length;
+      countEls.forEach((x) => { x.textContent = notes.length ? `${open}/${notes.length}` : '0'; });
+      // danh sách bên phải (điện thoại / xem tổng quan): nhóm theo trang
+      const shown = notes.filter(passFilter);
+      const keep = new Set(shown.map((s) => s.id));
+      for (const [id, c] of E.listCards) if (!keep.has(id)) { c.remove(); E.listCards.delete(id); }
+      const kids = []; let lastPg = 0;
+      for (const s of shown) {
+        const pg = pageOf(s);
+        if (pdf && pg !== lastPg) { kids.push(h('div', { class: 'an-pg-h' }, t('ann.page', { n: pg }))); lastPg = pg; }
+        kids.push(card(E.listCards, s, true));
+      }
+      sideList.replaceChildren(...(kids.length ? kids : [h('div', { class: 'empty-mini' }, t(notes.length ? 'ann.noneHere' : 'ann.noNotes'))]));
+      // thẻ ghi chú bên lề
+      const keepM = new Set(notes.filter(passFilter).map((s) => s.id));
+      for (const [id, c] of E.cards) if (!keepM.has(id)) { c.remove(); E.cards.delete(id); }
+      for (const s of notes) if (keepM.has(s.id)) card(E.cards, s, false);
+      layoutCards();
+    }
+
+    /** Thẻ ghi chú (dùng chung cho lề và danh sách). Giữ nguyên ô trả lời khi cập nhật để không mất chữ đang gõ. */
+    function card(store, s, inList) {
+      let c = store.get(s.id);
+      if (!c) {
+        const reply = h('textarea', { class: 'an-reply', rows: 1, maxlength: 1000, placeholder: t('ann.reply') });
+        reply.addEventListener('keydown', (ev) => {
+          ev.stopPropagation();
+          if (ev.key === 'Enter' && !ev.shiftKey) {
+            ev.preventDefault();
+            const text = reply.value.trim(); if (!text) return;
+            reply.disabled = true;
+            socket.emit('ann-reply', { msgId: m.id, id: s.id, text }, (r) => { reply.disabled = false; if (r?.error) ctx.toast(t(r.error === 'noAnnotate' ? 'ann.noPermission' : 'ann.failed')); else { reply.value = ''; E.expanded.add(s.id); } });
+          }
+        });
+        reply.addEventListener('input', () => { reply.style.height = 'auto'; reply.style.height = Math.min(reply.scrollHeight, 120) + 'px'; });
+        c = h('div', { class: `an-card${inList ? ' in-list' : ''}`, 'data-id': s.id },
+          h('div', { class: 'c-head' }), h('div', { class: 'c-body' }), h('div', { class: 'c-replies' }), h('div', { class: 'c-foot' }, reply, h('div', { class: 'c-acts' })));
+        c.addEventListener('click', (ev) => {
+          if (ev.target.closest('button, textarea, a')) return;
+          if (s.resolved && !E.expanded.has(s.id)) E.expanded.add(s.id);
+          focusOn(curShape(s.id) || s);
+          if (inList && narrow()) toggleSide(false);
+        });
+        c.addEventListener('mouseenter', () => hot(s.id, true));
+        c.addEventListener('mouseleave', () => hot(s.id, false));
+        c.addEventListener('pointerdown', (ev) => ev.stopPropagation());
+        c.addEventListener('wheel', (ev) => ev.stopPropagation(), { passive: true });
+        store.set(s.id, c);
+        if (!inList) cardsLayer.append(c);
+      }
+      const fix = s.tool === 'fix';
+      const tx = ctx.annText(s);
+      const collapsed = s.resolved && !E.expanded.has(s.id) && !inList;
+      c.classList.toggle('done', !!s.resolved); c.classList.toggle('collapsed', collapsed); c.classList.toggle('fix', fix);
+      c.style.setProperty('--c', s.color);
+      const status = fix ? (s.status === 'accepted' ? ['ok', t('ann.accepted')] : s.status === 'rejected' ? ['bad', t('ann.rejected')] : ['', t('ann.stOpen')])
+        : s.resolved ? ['ok', t('ann.resolved')] : ['', t('ann.stOpen')];
+      const head = c.querySelector('.c-head');
+      head.replaceChildren(
+        h('span', { class: `n${fix ? ' sq' : ''}`, style: `background:${s.color};color:${darkText(s.color) ? '#1d1d1f' : '#fff'}` }, s.n),
+        h('div', { class: 'who' }, h('b', {}, s.uid === S.me.uid ? t('people.you') : s.name),
+          h('small', {}, `${pdf ? t('ann.pageShort', { n: pageOf(s) }) + ' · ' : ''}${fmtT(s.ts)} `, h('span', { class: `st ${status[0]}` }, status[1]))),
+        (s.uid === S.me.uid || isOwner()) && !fix ? h('button', { class: 'icon-btn sm', title: t(s.resolved ? 'ann.reopen' : 'ann.resolve'), onclick: () => { socket.emit('ann-status', { msgId: m.id, id: s.id, resolved: !s.resolved }); if (s.resolved) E.expanded.add(s.id); else E.expanded.delete(s.id); } }, s.resolved ? '↺' : '✓') : '',
+        canDel(s) ? h('button', { class: 'icon-btn sm', title: t('chat.delete'), html: icon('trash'), onclick: () => { if (confirm(t('ann.confirmDelNote'))) socket.emit('ann-del', { msgId: m.id, id: s.id }); } }) : '');
+      c.querySelector('.c-body').replaceChildren(
+        fix ? h('small', { class: 'lbl' }, t('ann.fixLabel')) : '',
+        h('div', { class: `tx${fix ? ' fixtx' : ''}` }, tx),
+        tx !== s.text ? h('div', { class: 'or' }, `${(s.lang || '').toUpperCase()} · ${s.text}`) : '');
+      const reps = s.replies || [];
+      c.querySelector('.c-replies').replaceChildren(...reps.map((r) => {
+        const rt = ctx.annText(r);
+        return h('div', { class: 'rep' }, h('b', { style: `color:${r.color || 'inherit'}` }, r.uid === S.me.uid ? t('people.you') : r.name), ' ', rt,
+          h('small', {}, ` · ${fmtT(r.ts)}`), rt !== r.text ? h('div', { class: 'or' }, r.text) : '');
+      }));
+      const acts = c.querySelector('.c-acts');
+      acts.replaceChildren(...(fix && isOwner() ? [
+        s.status !== 'accepted' ? h('button', { class: 'btn xs ok', onclick: () => socket.emit('ann-status', { msgId: m.id, id: s.id, status: 'accepted' }) }, `✓ ${t('ann.accept')}`) : '',
+        s.status !== 'rejected' ? h('button', { class: 'btn xs bad', onclick: () => socket.emit('ann-status', { msgId: m.id, id: s.id, status: 'rejected' }) }, `✕ ${t('ann.reject')}`) : '',
+        s.status !== 'open' ? h('button', { class: 'btn xs', onclick: () => socket.emit('ann-status', { msgId: m.id, id: s.id, status: 'open' }) }, `↺ ${t('ann.reopen')}`) : '',
+      ] : []));
+      if (!inList && c._h) c._h = 0; // đo lại chiều cao
+      return c;
+    }
+    const curShape = (id) => ctx.shapes(m.id).find((x) => x.id === id);
+    function hot(id, on) {
+      E.hot = on ? id : null;
+      shapesSvg.querySelector(`[data-id="${id}"]`)?.classList.toggle('hot', on);
+      for (const st of [E.cards, E.listCards]) st.get(id)?.classList.toggle('hot', on);
+      linesSvg.querySelector(`[data-id="${id}"]`)?.classList.toggle('hot', on);
+    }
+
+    /** Xếp thẻ ghi chú bên lề, ngang hàng với chỗ được góp ý, không chồng lên nhau, có đường dẫn nối */
+    function layoutCards() {
+      const r = view.getBoundingClientRect();
+      const on = E.margin && E.W && !narrow() && r.width > 640;
+      cardsLayer.classList.toggle('hidden', !on); linesSvg.classList.toggle('hidden', !on);
+      if (!on) return;
+      const CW = Math.min(270, Math.max(210, r.width * 0.24));
+      const docR = E.W * E.scale + E.tx;
+      const x = Math.min(docR + 34, r.width - CW - 12);
+      const items = [];
+      for (const [id, c] of E.cards) {
+        const s = curShape(id); if (!s || s._del) continue;
+        const a = anchorOf(s);
+        items.push({ c, s, ax: a.x * E.scale + E.tx, ay: a.y * E.scale + E.ty });
+      }
+      items.sort((a, b) => a.ay - b.ay || (a.s.n || 0) - (b.s.n || 0));
+      let bottom = -Infinity;
+      linesSvg.setAttribute('viewBox', `0 0 ${r.width} ${r.height}`);
+      const lines = [];
+      for (const it of items) {
+        it.c.style.width = `${CW}px`;
+        const hgt = it.c.offsetHeight || 80;
+        const y = Math.max(it.ay - 18, bottom + 10);
+        it.c.style.transform = `translate(${x}px, ${y}px)`;
+        bottom = y + hgt;
+        const visible = y < r.height + 40 && y + hgt > -40;
+        it.c.style.visibility = visible ? '' : 'hidden';
+        if (!visible) continue;
+        const cx = x, cy = y + 18, mx = Math.max(it.ax + 14, (it.ax + cx) / 2);
+        lines.push(sv('path', { 'data-id': it.s.id, class: `ln${it.s.resolved ? ' done' : ''}${E.hot === it.s.id ? ' hot' : ''}`, d: `M${it.ax},${it.ay} C${mx},${it.ay} ${mx},${cy} ${cx},${cy}`, stroke: it.s.color }));
+        lines.push(sv('circle', { class: 'ln-dot', cx: it.ax, cy: it.ay, r: 3.5, fill: it.s.color }));
+      }
+      linesSvg.replaceChildren(...lines);
     }
     function focusOn(s) {
       const r = view.getBoundingClientRect();
-      const x = s.pts[0], y = s.pts[1];
-      if (E.scale < E.fit * 1.6) E.scale = Math.min(10, E.fit * 2);
-      E.tx = r.width / 2 - x * E.scale; E.ty = r.height / 2 - y * E.scale; applyT();
+      const a = anchorOf(s);
+      userMoved();
+      if (!pdf && E.scale < E.fit * 1.6) E.scale = Math.min(10, E.fit * 2);
+      const cx = E.margin && !narrow() ? Math.min(r.width * 0.42, r.width - 330) : r.width / 2;
+      E.tx = cx - a.x * E.scale; E.ty = r.height / 2.6 - a.y * E.scale;
+      world.classList.add('glide'); setTimeout(() => world.classList.remove('glide'), 260);
+      applyT();
       const el = shapesSvg.querySelector(`[data-id="${s.id}"]`);
       el?.classList.add('flash'); setTimeout(() => el?.classList.remove('flash'), 1200);
-      if (matchMedia('(max-width: 760px)').matches) toggleSide(false);
     }
     E.live = (d) => {
       if (d.kind === 'draft') { drawDraft(d.from, d.data); moveCursor(d, d.data.pts.slice(-2)); }
       else if (d.kind === 'end') clearDraft(d.from);
       else if (d.kind === 'laser') { laserDot(d.data, d.color); moveCursor(d, [d.data.x, d.data.y]); }
       else if (d.kind === 'cursor') moveCursor(d, [d.data.x, d.data.y]);
+      else if (d.kind === 'present') {
+        if (d.data.on) {
+          if (E.presenting) { E.presenting = false; presentBtn.classList.remove('on'); clearInterval(E.pi); }
+          E.presenter = { id: d.from, name: d.name }; E.following = true;
+          ctx.toast(t('ann.presentStarted', { name: d.name }));
+        } else if (E.presenter?.id === d.from) { E.presenter = null; E.following = false; }
+        renderFollow();
+      } else if (d.kind === 'view') {
+        if (E.presenting) return;
+        if (!E.presenter || E.presenter.id !== d.from) { E.presenter = { id: d.from, name: d.name }; E.following = true; renderFollow(); }
+        E.lastPV = d.data;
+        if (E.following && E.W) followTo(d.data);
+      }
     };
     function moveCursor(d, [x, y]) {
       let c = E.cursors.get(d.from);
@@ -360,27 +706,74 @@
       viewersEl.replaceChildren(...list.map((u) => { const a = ctx.avatar(u, 'sm'); a.title = u.name; return a; }),
         list.length > 1 ? h('small', {}, t('ann.viewing', { n: list.length })) : '');
       for (const [id, c] of E.cursors) if (!list.some((u) => u.id === id)) { c.remove(); E.cursors.delete(id); }
+      if (E.presenter && !list.some((u) => u.id === E.presenter.id)) { E.presenter = null; E.following = false; renderFollow(); }
+      if (E.presenting) sendView(true); // người mới vào thấy ngay chỗ đang dẫn
     };
 
-    // ---------- xuất ảnh đã chú thích ----------
-    async function compose() {
-      const c = document.createElement('canvas'); c.width = E.W; c.height = E.H;
+    // ---------- xuất ----------
+    async function composePage(p, res) {
+      const c = document.createElement('canvas');
+      c.width = Math.round(p.w * res); c.height = Math.round(p.h * res);
       const g = c.getContext('2d');
-      g.drawImage(img, 0, 0);
-      const out = svg(ctx.shapes(m.id).filter((s) => !s._del), E.W, E.H, ctx.annText);
-      out.setAttribute('xmlns', NS); out.setAttribute('width', E.W); out.setAttribute('height', E.H);
+      g.fillStyle = '#fff'; g.fillRect(0, 0, c.width, c.height);
+      if (pdf) await p.pg.render({ canvasContext: g, viewport: p.pg.getViewport({ scale: (p.w / p.vw) * res }) }).promise;
+      else g.drawImage(E.img, 0, 0, c.width, c.height);
+      const shapes = ctx.shapes(m.id).filter((s) => !s._del);
+      const out = svg(shapes, p.w, p.h, ctx.annText, p.y);
+      out.setAttribute('xmlns', NS); out.setAttribute('width', c.width); out.setAttribute('height', c.height);
       const url = URL.createObjectURL(new Blob([new XMLSerializer().serializeToString(out)], { type: 'image/svg+xml' }));
-      await new Promise((res) => { const im = new Image(); im.onload = () => { g.drawImage(im, 0, 0); res(); }; im.onerror = res; im.src = url; });
+      await new Promise((ok) => { const im = new Image(); im.onload = () => { g.drawImage(im, 0, 0); ok(); }; im.onerror = ok; im.src = url; });
       URL.revokeObjectURL(url);
-      return new Promise((res) => c.toBlob(res, 'image/jpeg', 0.9));
+      return c;
     }
-    const outName = () => `${m.file.name.replace(/\.\w+$/, '')}-annotated.jpg`;
+    const outName = () => `${m.file.name.replace(/\.\w+$/, '')}-gop-y.jpg`;
     async function download() {
-      const b = await compose(); if (!b) return;
+      const c = await composePage(E.pages[0], 1);
+      const b = await new Promise((ok) => c.toBlob(ok, 'image/jpeg', 0.9)); if (!b) return;
       const a = h('a', { href: URL.createObjectURL(b), download: outName() }); a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 2000);
     }
+    // In / lưu PDF: mọi trang kèm chú thích + bảng tổng hợp góp ý
+    async function printExport() {
+      const w = window.open('', '_blank');
+      if (!w) return ctx.toast(t('ann.popupBlocked'));
+      const esc = (x) => String(x ?? '').replace(/[&<>"]/g, (ch) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[ch]));
+      w.document.write(`<!doctype html><meta charset="utf-8"><title>${esc(m.file.name)}</title><body style="font-family:Arial,sans-serif;color:#444;padding:40px">${esc(t('ann.preparing', { p: 0, n: E.pages.length }))}</body>`);
+      const imgs = [];
+      for (const p of E.pages) {
+        if (w.closed) return;
+        w.document.body.textContent = t('ann.preparing', { p: p.i || 1, n: E.pages.length });
+        imgs.push((await composePage(p, 1.4)).toDataURL('image/jpeg', 0.86));
+      }
+      const notes = notesAll();
+      const st = (s) => (s.tool === 'fix' ? (s.status === 'accepted' ? t('ann.accepted') : s.status === 'rejected' ? t('ann.rejected') : t('ann.stOpen')) : s.resolved ? t('ann.resolved') : t('ann.stOpen'));
+      const rows = notes.map((s) => `<tr><td><b>${s.tool === 'fix' ? '✎' : ''}${s.n}</b></td><td>${pdf ? pageOf(s) : ''}</td><td>${esc(s.name)}</td><td>${s.tool === 'fix' ? `<i>${esc(t('ann.fixLabel'))}:</i> ` : ''}${esc(ctx.annText(s))}${(s.replies || []).map((r) => `<div class="r">↳ <b>${esc(r.name)}:</b> ${esc(ctx.annText(r))}</div>`).join('')}</td><td>${esc(st(s))}</td></tr>`).join('');
+      w.document.open();
+      w.document.write(`<!doctype html><html><head><meta charset="utf-8"><title>${esc(m.file.name)} — ${esc(t('ann.printTitle'))}</title>
+<style>@page{margin:10mm}body{margin:0;font-family:'Be Vietnam Pro',Arial,sans-serif;color:#1d1d1f}img{display:block;width:100%;page-break-after:always;margin:0 0 6mm}
+h1{font-size:18px;margin:0 0 4px}p{margin:0 0 12px;color:#666;font-size:12px}table{width:100%;border-collapse:collapse;font-size:12px}th,td{border:1px solid #ddd;padding:6px 8px;text-align:left;vertical-align:top}th{background:#f4f4f6}.r{color:#555;margin-top:4px}</style></head><body>
+${imgs.map((src) => `<img src="${src}">`).join('')}
+<h1>${esc(t('ann.printTitle'))}: ${esc(m.file.name)}</h1><p>${esc(new Date().toLocaleString())} · ${notes.length} ${esc(t('ann.notes').toLowerCase())}</p>
+${notes.length ? `<table><thead><tr><th>#</th><th>${esc(t('ann.cPage'))}</th><th>${esc(t('ann.cWho'))}</th><th>${esc(t('ann.cNote'))}</th><th>${esc(t('ann.cStatus'))}</th></tr></thead><tbody>${rows}</tbody></table>` : ''}
+<script>window.onload=()=>setTimeout(()=>print(),300)<\/script></body></html>`);
+      w.document.close();
+    }
+    // tóm tắt góp ý -> đưa vào ô chat để gửi cho cả nhóm
+    function sendSummary() {
+      const notes = notesAll();
+      if (!notes.length) { if (!pdf) return sendToChat(); return ctx.toast(t('ann.noNotesYet')); }
+      const open = notes.filter((s) => !s.resolved).length;
+      const lines = [t('ann.summaryHead', { file: m.file.name, n: notes.length, open })];
+      for (const s of notes) {
+        const st = s.tool === 'fix' ? (s.status === 'accepted' ? ' ✅' : s.status === 'rejected' ? ' ❌' : '') : s.resolved ? ' ✅' : '';
+        lines.push(`${s.tool === 'fix' ? '✎' : '#'}${s.n}${pdf ? ` (${t('ann.pageShort', { n: pageOf(s) })})` : ''} ${s.name}: ${s.tool === 'fix' ? `${t('ann.fixLabel')} “${ctx.annText(s)}”` : ctx.annText(s)}${st}`);
+      }
+      ctx.insertText(lines.join('\n'));
+      ctx.toast(t('ann.summaryInserted'));
+      close();
+    }
     async function sendToChat() {
-      const b = await compose(); if (!b) return;
+      const c = await composePage(E.pages[0], 1);
+      const b = await new Promise((ok) => c.toBlob(ok, 'image/jpeg', 0.9)); if (!b) return;
       ctx.sendImage(new File([b], outName(), { type: 'image/jpeg' }), '');
       ctx.toast(t('ann.sent'));
     }
@@ -405,20 +798,23 @@
 
   function close() {
     if (!E) return;
+    if (E.presenting) E.ctx.socket.emit('ann-live', { msgId: E.m.id, kind: 'present', data: { on: false } });
+    clearInterval(E.pi);
     E.ctx.socket.emit('ann-close', { msgId: E.m.id });
     removeEventListener('keydown', E.onKey);
     removeEventListener('keyup', E.onKeyUp);
     removeEventListener('resize', E.onResize);
+    E.doc?.destroy?.();
     E.root.classList.add('hidden'); E.root.replaceChildren();
     document.body.classList.remove('annot-open');
     E = null;
   }
   function event(type, msgId, payload) {
     if (!E || E.m.id !== msgId) return;
-    if (type === 'added' || type === 'deleted' || type === 'tr') E.renderShapes();
+    if (type === 'added' || type === 'deleted' || type === 'tr' || type === 'updated') E.renderShapes();
     if (type === 'cleared') { E.renderShapes(); if (payload && payload !== E.ctx.S.me?.name) E.ctx.toast(E.ctx.t('ann.clearedBy', { by: payload })); }
     if (type === 'live') E.live(payload);
     if (type === 'viewers') E.viewers(payload);
   }
-  window.PMAnn = { svg, open, close, event, current: () => E?.m.id || null };
+  window.PMAnn = { svg, open, close, event, canOpen, isPdf, current: () => E?.m.id || null };
 })();

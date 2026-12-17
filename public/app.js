@@ -436,6 +436,7 @@
   socket.on('room', (room) => {
     const before = S.room?.settings || {};
     S.room = room; renderRoom(); fillSettings(); renderComposerLock(); updateStage(); rememberRoom();
+    if ((room.changed || []).includes('allowPrivate')) { renderConvBar(); renderPeople(); }
     if (room.by !== S.me?.name) {
       const ch = room.changed || [];
       if (ch.includes('locked')) toast(t(room.settings.locked ? 'note.locked' : 'note.unlocked', { by: room.by }));
@@ -594,6 +595,7 @@
           isMod(u) ? h('span', { class: `tag-role ${u.role}` }, u.role === 'host' ? t('role.host') : t('role.cohost')) : null,
           h('small', {}, `${NATIVE[u.lang] || u.lang} · ${u.voice === 'm' ? '♂' : '♀'}`)),
         st,
+        !me && dmAllowed(u) ? h('button', { class: `icon-btn sm dm-btn${S.unread.get(u.uid) ? ' has' : ''}`, title: t('dm.with', { name: u.name }), html: icon('chat'), onclick: (e) => { e.stopPropagation(); closeDrawers(); openConv(u.uid); } }) : null,
         !me ? h('button', { class: 'icon-btn sm more', title: t('people.actions'), html: icon('more'), onclick: (e) => openUserMenu(u, e.currentTarget) }) : null,
       );
       ul.append(li);
@@ -875,8 +877,10 @@
   }
 
   function openConv(key) {
+    if (key !== 'group' && sideMode()) { S.dmOpen.add(key); if (S.conv !== 'group') openConv('group'); return openSide(key); }
     if (key !== 'group') S.dmOpen.add(key);
-    S.conv = key; S.unread.delete(key); S.unseenHere = 0;
+    S.conv = key; const had = S.unread.delete(key); S.unseenHere = 0;
+    if (had && key !== 'group') renderPeople();
     setReply(null);
     renderConv();
     if (S.inCall) showChat(true);
@@ -894,11 +898,25 @@
     const title = S.room?.title || t('room.untitled');
     $('#chatTitle').replaceChildren(S.conv === 'group' ? title : h('span', { class: 'dm-title' }, h('span', { html: icon('chat') }), t('dm.with', { name: convName(S.conv) })));
   }
+  const dmAllowed = (u) => (S.room?.settings?.allowPrivate !== false) || amMod() || isMod(u);
+  // chọn người để nhắn riêng
+  function openDmPicker(anchor) {
+    const others = [...S.users.values()].filter((u) => u.id !== S.me?.id && u.uid !== S.me?.uid);
+    const seen = new Set();
+    const list = others.filter((u) => !seen.has(u.uid) && seen.add(u.uid));
+    if (!list.length) return toast(t('dm.none'));
+    const ok = list.filter(dmAllowed);
+    if (!ok.length) return toast(t('chat.privateOff'));
+    openMenu(ok.map((u) => [avatar(u, 'sm').outerHTML, `${u.name}${S.unread.get(u.uid) ? ` (${S.unread.get(u.uid)})` : ''}`, () => { closeDrawers(); openConv(u.uid); }]), anchor, t('dm.pick'));
+  }
   function renderConvBar() {
     const keys = [...S.dmOpen];
     const bar = $('#convBar');
-    bar.classList.toggle('hidden', !keys.length);
-    if (!keys.length) return;
+    bar.classList.remove('hidden');
+    const canDm = (S.room?.settings?.allowPrivate !== false) || amMod() || [...S.users.values()].some(isMod);
+    const others = [...S.users.values()].some((u) => u.uid !== S.me?.uid);
+    const newBtn = canDm && others ? h('button', { class: 'conv new', title: t('dm.hint'), onclick: (e) => openDmPicker(e.currentTarget) }, h('span', { html: icon('chat') }), t('dm.newBtn')) : '';
+    if (!keys.length) { bar.replaceChildren(h('button', { class: `conv${S.conv === 'group' ? ' on' : ''}`, onclick: () => openConv('group') }, h('span', {}, h('span', { html: icon('users') }), t('dm.group'))), newBtn); return; }
     const chip = (key, label, extra) => {
       const n = S.unread.get(key) || 0;
       return h('button', { class: `conv${S.conv === key ? ' on' : ''}`, onclick: () => openConv(key) }, label, n ? h('i', { class: 'badge' }, n) : '', extra || '');
@@ -909,12 +927,13 @@
         const online = !!userByUid(k);
         return chip(k, h('span', { class: online ? 'on-dot' : 'off-dot' }, convName(k)),
           h('span', { class: 'x', title: t('dm.close'), html: icon('x'), onclick: (e) => { e.stopPropagation(); S.dmOpen.delete(k); if (S.conv === k) openConv('group'); else renderConvBar(); } }));
-      }));
+      }), newBtn);
   }
   function bumpUnread(m) {
     const key = convOf(m);
+    if (sideShows(key)) return;
     if (key === S.conv && chatVisible()) return;
-    if (key !== S.conv) { S.unread.set(key, (S.unread.get(key) || 0) + 1); renderConvBar(); }
+    if (key !== S.conv) { S.unread.set(key, (S.unread.get(key) || 0) + 1); renderConvBar(); if (key !== 'group') renderPeople(); }
     if (S.inCall && !chatVisible()) { S.callUnread++; $('#cChatBadge').textContent = S.callUnread; $('#cChatBadge').classList.remove('hidden'); }
   }
   function renderComposerLock() {
@@ -931,14 +950,14 @@
     if (lock) $('#chatLocked').textContent = t(lock);
     $('#chatForm').classList.toggle('disabled', !!lock);
     input.disabled = !!lock;
+    renderSideLock();
   }
 
   // ---------- vẽ tin nhắn ----------
-  function drawMsg(m) {
-    const box = $('#messages');
-    const prev = S.lastMsg;
+  function drawMsg(m, box = $('#messages'), st = S) {
+    const prev = st.lastMsg;
     if (!prev || dayKey(prev.ts) !== dayKey(m.ts)) box.append(h('div', { class: 'day', 'data-ts': m.ts }, fmtDay(m.ts)));
-    S.lastMsg = m;
+    st.lastMsg = m;
     if (m.type === 'system') {
       const last = box.lastElementChild;
       const line = `${m.name} ${t(m.kind === 'join' ? 'sys.joined' : 'sys.left')} · ${fmtTime(m.ts)}`;
@@ -970,11 +989,11 @@
     const box = $('.msg-actions', el);
     if (m.pending || m.deleted) { box.replaceChildren(); return; }
     const canDel = isMine(m) || (amMod() && !m.dm);
-    const isImg = m.type === 'file' && /^image\//.test(m.file?.mime || '');
+    const isImg = m.type === 'file' && !!window.PMAnn?.canOpen(m.file);
     box.replaceChildren(
       ...QUICK.map((e) => h('button', { onclick: (ev) => { ev.stopPropagation(); socket.emit('react', { id: msgOf(ev.currentTarget).id, emoji: e }); el.classList.remove('act'); } }, e)),
       h('button', { title: t('chat.reply'), html: icon('reply'), onclick: (ev) => { setReply(msgOf(ev.currentTarget)); el.classList.remove('act'); } }),
-      isImg ? h('button', { title: t('ann.open'), html: icon('edit'), onclick: (ev) => { openAnnotator(msgOf(ev.currentTarget)); el.classList.remove('act'); } }) : '',
+      isImg ? h('button', { class: 'wb', title: t('ann.openHint'), onclick: (ev) => { openAnnotator(msgOf(ev.currentTarget)); el.classList.remove('act'); } }, h('span', { html: icon('edit') }), h('em', {}, t('ann.open'))) : '',
       !m.dm ? h('button', { title: t('chat.pin'), html: icon('pin'), onclick: (ev) => { socket.emit('pin', { id: msgOf(ev.currentTarget).id }); el.classList.remove('act'); } }) : '',
       !m.dm && !isMine(m) && userByUid(m.uid) ? h('button', { title: t('menu.dm'), html: icon('chat'), onclick: () => openConv(m.uid) }) : '',
       canDel ? h('button', { class: 'bad', title: t('chat.delete'), html: icon('trash'), onclick: (ev) => { const x = msgOf(ev.currentTarget); if (confirm(t('confirm.delete'))) socket.emit('del-msg', { id: x.id }); } }) : '',
@@ -1067,8 +1086,14 @@
     }
     if (f.voice || mime.startsWith('audio/')) return h('div', {}, h('audio', { src, controls: '', preload: 'metadata' }), f.voice ? null : h('small', {}, f.name));
     if (mime.startsWith('video/')) return h('video', { src, controls: '', preload: 'metadata', playsinline: '' });
-    return h('a', { class: 'file-card', href: f.url || '#', download: f.name, target: '_blank', rel: 'noopener' },
+    const card = h('a', { class: 'file-card', href: f.url || '#', download: f.name, target: '_blank', rel: 'noopener' },
       h('span', { class: 'ic' }, fileIcon(mime)), h('span', {}, f.name, h('small', {}, fmtSize(f.size))));
+    if (m.pending || !window.PMAnn?.isPdf(f)) return card;
+    const n = (S.ann.get(m.id) || []).filter((x) => ['pin', 'area', 'fix'].includes(x.tool));
+    const open = n.filter((x) => !x.resolved).length;
+    return h('div', { class: 'doc-card' }, card,
+      h('button', { class: 'wb-btn', title: t('ann.openHint'), onclick: (e) => { e.preventDefault(); openAnnotator(m); } }, h('span', { html: icon('edit') }), t('ann.open')),
+      n.length ? h('span', { class: `doc-notes${open ? '' : ' done'}` }, open ? t('ann.openNotes', { n: open }) : t('ann.allDone', { n: n.length })) : '');
   }
   function renderReacts(m) {
     const box = $(`#m-${CSS.escape(m.id)} .reacts`); if (!box) return;
@@ -1080,7 +1105,11 @@
     if (m.cid && S.pending.has(m.cid)) { const tmp = S.pending.get(m.cid); S.pending.delete(m.cid); replaceMsg(tmp, m); return; }
     S.msgs.set(m.id, m);
     if (m.dm) S.dmOpen.add(convOf(m));
-    if (m.type === 'system' || convOf(m) === S.conv) {
+    if (m.dm && sideShows(convOf(m))) {
+      const el = $('#dmMessages'), near = el.scrollHeight - el.scrollTop - el.clientHeight < 160;
+      drawMsg(m, el, SD); if (near || isMine(m)) el.scrollTop = el.scrollHeight;
+      if (!isMine(m)) renderSideTabs();
+    } else if (m.type === 'system' || convOf(m) === S.conv) {
       const near = isNearBottom();
       drawMsg(m);
       if (near || isMine(m)) scrollMsgs();
@@ -1088,7 +1117,7 @@
     if (m.type === 'file') renderFiles();
     if (m.type === 'system' || isMine(m)) return;
     bumpUnread(m);
-    if (m.dm && (convOf(m) !== S.conv || !chatVisible())) toast(t('dm.new', { name: m.name }), { ms: 6000, actions: [[t('dm.view'), () => openConv(convOf(m)), 'accent']] });
+    if (m.dm && !sideShows(convOf(m)) && (convOf(m) !== S.conv || !chatVisible())) toast(t('dm.new', { name: m.name }), { ms: 6000, actions: [[t('dm.view'), () => openConv(convOf(m)), 'accent']] });
     if (isMention(m)) { beep(1046); if (convOf(m) !== S.conv || !chatVisible() || document.hidden) toast(t('chat.mentioned', { name: m.name }), { ms: 6000, actions: [[t('dm.view'), () => { openConv(convOf(m)); setTimeout(() => jumpTo(m.id), 50); }, 'accent']] }); }
     if (document.hidden || convOf(m) !== S.conv || !chatVisible()) { if (convOf(m) === S.conv) S.unseenHere++; }
     updateTabBadge();
@@ -1131,6 +1160,7 @@
     if (tmp.localUrl) m.localUrl = tmp.localUrl;
     S.msgs.delete(tmp.id); S.msgs.set(m.id, m);
     if (S.lastMsg === tmp) S.lastMsg = m;
+    if (SD.lastMsg === tmp) SD.lastMsg = m;
     if (el) { el.id = `m-${m.id}`; el.dataset.id = m.id; refreshMsg(m); renderReacts(m); }
     if (m.type === 'file') renderFiles();
   }
@@ -1203,11 +1233,105 @@
       h('img', { src: m.localUrl || m.file.url, alt: m.file.name, loading: 'lazy', decoding: 'async' }),
       S.ann.get(m.id)?.length ? h('i', { class: 'badge' }, `✏️ ${S.ann.get(m.id).length}`) : '',
       m.dm ? h('i', { class: 'badge dm' }, '🔒') : '')));
-    $('#fileList').replaceChildren(...(others.length ? others.map((m) => h('a', { class: 'list-item file-card', href: m.file.url, download: m.file.name, target: '_blank', rel: 'noopener' },
-      h('span', { class: 'ic' }, m.file.voice ? '🎙️' : fileIcon(m.file.mime)),
-      h('span', {}, m.file.voice ? t('files.voice') : m.file.name, h('small', {}, `${m.name} · ${fmtSize(m.file.size)} · ${fmtTime(m.ts)}`))))
+    $('#fileList').replaceChildren(...(others.length ? others.map((m) => {
+      const a = h('a', { class: 'list-item file-card', href: m.file.url, download: m.file.name, target: '_blank', rel: 'noopener' },
+        h('span', { class: 'ic' }, m.file.voice ? '🎙️' : fileIcon(m.file.mime)),
+        h('span', {}, m.file.voice ? t('files.voice') : m.file.name, h('small', {}, `${m.name} · ${fmtSize(m.file.size)} · ${fmtTime(m.ts)}`)));
+      if (!window.PMAnn?.isPdf(m.file)) return a;
+      const n = (S.ann.get(m.id) || []).length;
+      return h('div', { class: 'doc-row' }, a, h('button', { class: 'btn sm', title: t('ann.openHint'), onclick: () => openAnnotator(m) }, h('span', { html: icon('edit') }), n ? `${t('ann.open')} · ${n}` : t('ann.open')));
+    })
       : imgs.length ? [] : [h('div', { class: 'empty-mini' }, t('files.empty'))]));
   }
+
+  // ================= Cột nhắn riêng khi đang họp =================
+  const SD = { lastMsg: null };
+  S.side = null; S.sendTo = null;
+  const sideMode = () => S.inCall && !isMobile();
+  const sideShows = (key) => !!S.side && S.side === key && sideMode();
+  const sendTarget = () => S.sendTo || S.conv;
+  const dmInput = $('#dmInput');
+  function openSide(key) {
+    S.side = key; S.unread.delete(key); SD.lastMsg = null;
+    const app = $('#app'); app.classList.add('dm-on'); $('#dmCol').classList.remove('hidden');
+    const box = $('#dmMessages'); box.innerHTML = '';
+    for (const m of S.msgs.values()) if (m.dm && convOf(m) === key) drawMsg(m, box, SD);
+    box.scrollTop = box.scrollHeight;
+    renderSideTabs(); renderSideLock(); renderConvBar(); renderPeople(); updateTabBadge();
+    dmInput.placeholder = t('dm.with', { name: convName(key) });
+    if (!noHover()) dmInput.focus();
+  }
+  function closeSide() {
+    if (!S.side) return;
+    S.side = null; SD.lastMsg = null;
+    $('#app').classList.remove('dm-on'); $('#dmCol').classList.add('hidden'); $('#dmMessages').innerHTML = '';
+    renderConvBar();
+  }
+  function renderSideTabs() {
+    if (!S.side) return;
+    $('#dmTabs').replaceChildren(...[...S.dmOpen].map((k) => {
+      const n = S.unread.get(k) || 0, online = !!userByUid(k);
+      return h('button', { class: `conv${k === S.side ? ' on' : ''}`, onclick: () => openSide(k) },
+        h('span', { class: online ? 'on-dot' : 'off-dot' }, convName(k)), n ? h('i', { class: 'badge' }, n) : '',
+        h('span', { class: 'x', title: t('dm.close'), html: icon('x'), onclick: (e) => {
+          e.stopPropagation(); S.dmOpen.delete(k);
+          if (k !== S.side) return renderSideTabs();
+          const next = [...S.dmOpen][0]; next ? openSide(next) : closeSide();
+        } }));
+    }), h('button', { class: 'conv new', title: t('dm.hint'), onclick: (e) => openDmPicker(e.currentTarget) }, h('span', { html: icon('chat') })));
+  }
+  function renderSideLock() {
+    if (!S.side) return;
+    const peer = userByUid(S.side), s = S.room?.settings || {};
+    const lock = !peer ? 'chat.dmOffline' : s.allowPrivate === false && !amMod() && !isMod(peer) ? 'chat.privateOff' : null;
+    $('#dmLocked').classList.toggle('hidden', !lock); if (lock) $('#dmLocked').textContent = t(lock);
+    $('#dmForm').classList.toggle('disabled', !!lock); dmInput.disabled = !!lock;
+  }
+  const sideSend = (fn) => { S.sendTo = S.side; try { fn(); } finally { S.sendTo = null; } };
+  let dmTypingT, dmTypingOn = false;
+  dmInput.addEventListener('input', () => {
+    dmInput.style.height = 'auto'; dmInput.style.height = Math.min(dmInput.scrollHeight, 120) + 'px';
+    if (!dmTypingOn) { dmTypingOn = true; socket.emit('typing', { on: true, to: S.side }); }
+    clearTimeout(dmTypingT); dmTypingT = setTimeout(() => { dmTypingOn = false; socket.emit('typing', { on: false, to: S.side }); }, 1500);
+  });
+  dmInput.addEventListener('keydown', (e) => { if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); $('#dmForm').requestSubmit(); } });
+  $('#dmForm').onsubmit = (e) => {
+    e.preventDefault();
+    const text = dmInput.value.trim(); if (!text || dmInput.disabled || !S.side) return;
+    const keepReply = S.replyTo; S.replyTo = null;
+    sideSend(() => sendText(text, []));
+    S.replyTo = keepReply;
+    dmInput.value = ''; dmInput.style.height = '';
+    dmTypingOn = false; socket.emit('typing', { on: false, to: S.side });
+  };
+  $('#dmAttach').onclick = () => $('#dmFile').click();
+  $('#dmFile').onchange = (e) => {
+    const files = [...e.target.files]; e.target.value = '';
+    for (const f of files) { const to = S.side; S.sendTo = to; sendFile({ file: f, url: /^image\//.test(f.type) ? URL.createObjectURL(f) : null }, '', []); S.sendTo = null; }
+  };
+  $('#dmClose').onclick = closeSide;
+  // kéo mép trái để chỉnh độ rộng khung chat chung / cột nhắn riêng (ghi nhớ cho lần sau)
+  function makeGrip(grip, prop, min, max) {
+    const saved = Number(localStorage.getItem(`pm.${prop}`));
+    if (saved) $('#app').style.setProperty(`--${prop}`, `${saved}px`);
+    grip.addEventListener('pointerdown', (e) => {
+      e.preventDefault(); grip.setPointerCapture(e.pointerId);
+      const col = grip.parentElement, startX = e.clientX, startW = col.getBoundingClientRect().width;
+      document.body.classList.add('resizing');
+      const move = (ev) => {
+        const w = Math.round(Math.min(max(), Math.max(min, startW + (startX - ev.clientX))));
+        $('#app').style.setProperty(`--${prop}`, `${w}px`); localStorage.setItem(`pm.${prop}`, w);
+      };
+      const up = () => { document.body.classList.remove('resizing'); grip.removeEventListener('pointermove', move); grip.removeEventListener('pointerup', up); };
+      grip.addEventListener('pointermove', move); grip.addEventListener('pointerup', up);
+    });
+    grip.addEventListener('dblclick', () => { $('#app').style.removeProperty(`--${prop}`); localStorage.removeItem(`pm.${prop}`); });
+  }
+  // luôn chừa tối thiểu ~420px cho khung video
+  const colW = (sel) => { const el = $(sel); return el && el.offsetParent ? el.getBoundingClientRect().width : 0; };
+  makeGrip($('#chatGrip'), 'chat-w', 260, () => Math.max(260, innerWidth - 470 - colW('#dmCol')));
+  makeGrip($('#dmGrip'), 'side-w', 240, () => Math.max(240, innerWidth - 470 - colW('#app > .chat')));
+  $('#chatGrip').title = $('#dmGrip').title = t('chat.resize');
 
   // ================= composer: gửi lạc quan, caption cho file, @tag =================
   const input = $('#chatInput');
@@ -1245,9 +1369,11 @@
       id: `tmp-${cid}`, cid, pending: true, ts: Date.now(), from: S.me.id, uid: S.me.uid, name: S.me.name, color: S.me.color, lang: S.me.lang,
       replyTo: S.replyTo, translations: {}, reactions: {}, mentions: [], ...extra,
     };
-    if (S.conv !== 'group') m.dm = [S.me.uid, S.conv];
+    const to = sendTarget();
+    if (to !== 'group') m.dm = [S.me.uid, to];
     S.pending.set(cid, m); S.msgs.set(m.id, m);
-    drawMsg(m); scrollMsgs();
+    if (to !== 'group' && sideShows(to)) { const el = $('#dmMessages'); drawMsg(m, el, SD); el.scrollTop = el.scrollHeight; }
+    else { drawMsg(m); scrollMsgs(); }
     return m;
   }
   function failMsg(m, err) {
@@ -1256,8 +1382,9 @@
     setTimeout(() => { byId(`m-${m.id}`)?.remove(); S.msgs.delete(m.id); }, 6000);
   }
   function sendText(text, mentions) {
+    const to = sendTarget();
     const m = baseMsg({ type: 'text', text, mentions });
-    socket.timeout(15000).emit('chat', { type: 'text', text, replyTo: m.replyTo, cid: m.cid, mentions, to: S.conv === 'group' ? null : S.conv }, (err, res) => {
+    socket.timeout(15000).emit('chat', { type: 'text', text, replyTo: m.replyTo, cid: m.cid, mentions, to: to === 'group' ? null : to }, (err, res) => {
       if (err) return failMsg(m, 'timeout');
       if (res?.error) failMsg(m, res.error);
     });
@@ -1283,6 +1410,7 @@
     const raw = item.file;
     if (raw.size > S.cfg.maxFileMb * 1048576) return toast(t('toast.tooBig', { name: raw.name, mb: S.cfg.maxFileMb }));
     const isImg = /^image\//.test(raw.type);
+    const to = sendTarget();
     const m = baseMsg({ type: 'file', text: caption, mentions, progress: 0, localUrl: item.url || (isImg || /^(audio|video)\//.test(raw.type) ? URL.createObjectURL(raw) : null),
       file: { name: raw.name, size: raw.size, mime: raw.type, voice: !!extra.voice, w: item.w, h: item.h } });
     const { file, w, h: hh } = isImg ? await prepareImage(raw) : { file: raw };
@@ -1301,7 +1429,7 @@
       let res = {}; try { res = JSON.parse(xhr.responseText); } catch { /* */ }
       if (xhr.status !== 200) return failMsg(m, 'upload');
       m.progress = null;
-      socket.timeout(15000).emit('chat', { type: 'file', file: { ...res, w: m.file.w, h: m.file.h, voice: !!extra.voice }, text: caption, mentions, replyTo: m.replyTo, cid: m.cid, to: S.conv === 'group' ? null : S.conv },
+      socket.timeout(15000).emit('chat', { type: 'file', file: { ...res, w: m.file.w, h: m.file.h, voice: !!extra.voice }, text: caption, mentions, replyTo: m.replyTo, cid: m.cid, to: to === 'group' ? null : to },
         (err, r) => { if (err) failMsg(m, 'timeout'); else if (r?.error) failMsg(m, r.error); });
     };
     xhr.onerror = () => failMsg(m, 'upload');
@@ -1337,6 +1465,8 @@
     on ? typers.set(key, name) : typers.delete(key);
     const n = [...typers].filter(([k]) => k.startsWith(`${S.conv}|`)).map(([, v]) => v);
     $('#typing').textContent = n.length ? t('chat.typing', { names: n.slice(0, 2).join(', ') }) : '';
+    const sn = S.side ? [...typers].filter(([k]) => k.startsWith(`${S.side}|`)).map(([, v]) => v) : [];
+    $('#dmTyping').textContent = sn.length ? t('chat.typing', { names: sn.join(', ') }) : '';
   });
 
   // @tag tên
@@ -1452,17 +1582,41 @@
       if (S.conv !== 'group' && !userByUid(S.conv)) openConv('group');
       sendFile({ file, url: URL.createObjectURL(file) }, caption, []);
     },
+    insertText: (text) => {
+      const m = S.annMsg, key = m ? convOf(m) : 'group';
+      if (S.conv !== key) openConv(key === 'group' || userByUid(key) ? key : 'group');
+      if (S.inCall) showChat(true);
+      input.value = input.value ? `${input.value}\n${text}` : text;
+      autoGrow(); input.focus();
+    },
   };
   function openAnnotator(m) {
     if (!m || m.pending || m.deleted) return;
     if (!window.PMAnn) return openImg(m.file.url);
+    S.annMsg = m;
     window.PMAnn.open(annCtx, m);
   }
+  const NOTE_TOOLS = ['pin', 'area', 'fix'];
+  function refreshDocCard(msgId) { const m = S.msgs.get(msgId); if (m && window.PMAnn?.isPdf(m.file) && byId(`m-${m.id}`)) refreshMsg(m); }
+  socket.on('ann-updated', ({ msgId, shape }) => {
+    const l = S.ann.get(msgId) || [];
+    const i = l.findIndex((x) => x.id === shape.id);
+    const old = i >= 0 ? l[i] : null;
+    if (i >= 0) l[i] = shape; else l.push(shape);
+    S.ann.set(msgId, l);
+    window.PMAnn?.event('updated', msgId, shape); refreshDocCard(msgId); renderFiles();
+    const nr = shape.replies?.at(-1);
+    if (old && nr && (old.replies || []).length < shape.replies.length && nr.uid !== S.me?.uid && (shape.uid === S.me?.uid || (old.replies || []).some((r) => r.uid === S.me?.uid)) && window.PMAnn?.current() !== msgId) {
+      const m = S.msgs.get(msgId);
+      toast(t('ann.newReply', { name: nr.name, n: shape.n }), { ms: 6000, actions: m ? [[t('dm.view'), () => openAnnotator(m), 'accent']] : [] });
+    }
+  });
   socket.on('ann-added', ({ msgId, shape }) => {
     const l = S.ann.get(msgId) || []; if (!l.some((x) => x.id === shape.id)) l.push(shape); S.ann.set(msgId, l);
     const m = S.msgs.get(msgId); if (m) drawAnnOverlay(m);
     window.PMAnn?.event('added', msgId, shape);
-    if (m && shape.uid !== S.me?.uid && (shape.tool === 'pin' || shape.tool === 'text') && window.PMAnn?.current() !== msgId) {
+    refreshDocCard(msgId);
+    if (m && shape.uid !== S.me?.uid && (NOTE_TOOLS.includes(shape.tool) || shape.tool === 'text') && window.PMAnn?.current() !== msgId) {
       toast(t('ann.newNote', { name: shape.name }), { ms: 5000, actions: [[t('dm.view'), () => openAnnotator(m), 'accent']] });
     }
     renderFiles();
@@ -1470,15 +1624,16 @@
   socket.on('ann-deleted', ({ msgId, id }) => {
     const l = (S.ann.get(msgId) || []).filter((x) => x.id !== id); S.ann.set(msgId, l);
     const m = S.msgs.get(msgId); if (m) drawAnnOverlay(m);
-    window.PMAnn?.event('deleted', msgId, id); renderFiles();
+    window.PMAnn?.event('deleted', msgId, id); refreshDocCard(msgId); renderFiles();
   });
   socket.on('ann-cleared', ({ msgId, by }) => {
     S.ann.delete(msgId);
     const m = S.msgs.get(msgId); if (m) drawAnnOverlay(m);
-    window.PMAnn?.event('cleared', msgId, by); renderFiles();
+    window.PMAnn?.event('cleared', msgId, by); refreshDocCard(msgId); renderFiles();
   });
-  socket.on('ann-tr', ({ msgId, id, lang, text }) => {
-    const s = (S.ann.get(msgId) || []).find((x) => x.id === id); if (!s) return;
+  socket.on('ann-tr', ({ msgId, id, rid, lang, text }) => {
+    let s = (S.ann.get(msgId) || []).find((x) => x.id === id); if (!s) return;
+    if (rid) { const owner = s; s = (s.replies || []).find((r) => r.id === rid); if (!s) return; s.translations ||= {}; s.translations[lang] = text; window.PMAnn?.event('tr', msgId, owner); return; }
     s.translations ||= {}; s.translations[lang] = text;
     const m = S.msgs.get(msgId); if (m) drawAnnOverlay(m);
     window.PMAnn?.event('tr', msgId, s);
@@ -1542,6 +1697,7 @@
     meters.clear();
     $('#grid').innerHTML = ''; $('#subtitles').innerHTML = '';
     $('#app').classList.remove('in-call', 'chat-off', 'chat-open');
+    closeSide();
     $('#stage').classList.add('hidden');
     $('#presentBanner').classList.add('hidden');
     if (document.fullscreenElement) document.exitFullscreen?.().catch(() => {});

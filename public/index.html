@@ -9,7 +9,7 @@
   <link rel="icon" id="favicon" href="data:," />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;500;600;700&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="/style.css?v=7" />
+  <link rel="stylesheet" href="/style.css?v=12" />
 </head>
 <body>
   <div class="bg" aria-hidden="true"><span class="blob b1"></span><span class="blob b2"></span><span class="blob b3"></span></div>
@@ -185,6 +185,7 @@
     </section>
 
     <main class="chat glass">
+      <div class="col-grip" id="chatGrip"></div>
       <header class="chat-head">
         <button id="btnMenu" class="icon-btn only-mobile" data-i="menu"></button>
         <div class="chat-title">
@@ -223,6 +224,26 @@
       </div>
       <div id="dropZone" class="drop-zone hidden"><div class="glass" data-t="chat.drop"></div></div>
     </main>
+
+    <!-- Nhắn riêng khi đang họp: cột riêng bên phải khung chat chung -->
+    <aside id="dmCol" class="dm-col glass hidden">
+      <div class="col-grip" id="dmGrip" title=""></div>
+      <header class="dm-head">
+        <nav id="dmTabs" class="conv-bar"></nav>
+        <button id="dmClose" class="icon-btn sm" data-i="x"></button>
+      </header>
+      <div id="dmMessages" class="messages"></div>
+      <div class="composer-wrap">
+        <div id="dmTyping" class="typing"></div>
+        <div id="dmLocked" class="chat-locked hidden"></div>
+        <form id="dmForm" class="composer glass-in">
+          <button type="button" id="dmAttach" class="icon-btn" data-i="attach"></button>
+          <input type="file" id="dmFile" multiple hidden />
+          <textarea id="dmInput" rows="1" enterkeyhint="send"></textarea>
+          <button class="send" data-i="send"></button>
+        </form>
+      </div>
+    </aside>
 
     <aside id="panel" class="panel-side glass">
       <div class="panel-top">
@@ -334,7 +355,7 @@
   <div id="lightbox" class="lightbox hidden"><img alt="" /></div>
 
   <script src="/socket.io/socket.io.js"></script>
-  <script src="/ann.js?v=3"></script>
-  <script src="/app.js?v=8"></script>
+  <script src="/ann.js?v=6"></script>
+  <script src="/app.js?v=11"></script>
 </body>
 </html>

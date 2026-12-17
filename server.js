@@ -122,6 +122,12 @@ app.use('/uploads', express.static(UPLOAD_DIR, {
   },
 }));
 
+// pdf.js (Mozilla) để mở PDF trên bảng trắng ngay trong trình duyệt
+app.use('/vendor/pdfjs', express.static(path.join(__dirname, 'node_modules', 'pdfjs-dist', 'build'), { maxAge: '7d' }));
+app.use('/vendor/pdfjs/cmaps', express.static(path.join(__dirname, 'node_modules', 'pdfjs-dist', 'cmaps'), { maxAge: '7d' }));
+app.use('/vendor/pdfjs/fonts', express.static(path.join(__dirname, 'node_modules', 'pdfjs-dist', 'standard_fonts'), { maxAge: '7d' }));
+app.use('/vendor/pdfjs/wasm', express.static(path.join(__dirname, 'node_modules', 'pdfjs-dist', 'wasm'), { maxAge: '7d' }));
+
 // ---------- Chủ phòng gửi email lịch họp cho thành viên ----------
 const inviteBudgetHttp = new Map(); // roomId -> { n, day }
 function icsEscape(s) { return String(s || '').replace(/([,;\\])/g, '\\$1').replace(/\n/g, '\\n'); }
@@ -975,7 +981,10 @@ const publicRoom = (r) => ({ title: r.title, settings: r.settings, pins: r.pins,
 const strip = (u) => { const { token, did, ip, ...rest } = u; void token; void did; void ip; return rest; };
 const DID_RE = /^[a-f0-9]{24}$/;
 const REJOIN_GRACE = 90e3; // tải lại trang / rớt mạng trong 90 giây: vào lại ngay; lâu hơn hoặc bấm Rời phòng: phải được duyệt
-const ANN_TOOLS = new Set(['pen', 'hl', 'line', 'arrow', 'rect', 'ellipse', 'text', 'pin']);
+const ANN_TOOLS = new Set(['pen', 'hl', 'line', 'arrow', 'rect', 'ellipse', 'text', 'pin', 'area', 'fix']);
+const annFilling = new Set(); // bản dịch bù đang chạy
+const ANN_NOTES = new Set(['pin', 'area', 'fix']); // bình luận có số thứ tự, trả lời, trạng thái
+const isAnnFile = (f) => !!f && (/^image\//.test(f.mime || '') || /pdf/.test(f.mime || '') || /\.pdf$/i.test(f.name || ''));
 
 // thiết bị đang mở PolyMeet (để mời sang cuộc họp khác ngay cả khi đang ở phòng khác)
 const devices = new Map(); // did -> { name, sockets:Set }
@@ -1410,7 +1419,7 @@ io.on('connection', (socket) => {
   // ---------- Chú thích trực tiếp lên ảnh (realtime) ----------
   const annMsg = (msgId) => {
     const m = me && room.messages.find((x) => x.id === msgId);
-    return m && !m.deleted && m.type === 'file' && /^image\//.test(m.file?.mime || '') && canSee(m, me) ? m : null;
+    return m && !m.deleted && m.type === 'file' && isAnnFile(m.file) && canSee(m, me) ? m : null;
   };
   const annRoom = (msgId) => `ann:${roomId}:${msgId}`;
   const viewers = (msgId) => [...(io.sockets.adapter.rooms.get(annRoom(msgId)) || [])].map((sid) => rt(roomId).users.get(sid)).filter(Boolean).map((u) => ({ id: u.id, name: u.name, color: u.color }));
@@ -1419,6 +1428,18 @@ io.on('connection', (socket) => {
     socket.join(annRoom(msgId)); annOpen.add(msgId);
     ack?.({ shapes: room.annotations[msgId] || [] });
     io.to(annRoom(msgId)).emit('ann-viewers', { msgId, viewers: viewers(msgId) });
+    // dịch bù: góp ý viết trước khi người này vào phòng chưa có bản ngôn ngữ của họ
+    const to = me.lang;
+    const fill = (s, target, rid) => {
+      if (!target?.text || !target.lang || target.lang === to) return;
+      target.translations ||= {};
+      if (target.translations[to] || annFilling.has(`${target.id || s.id}:${to}`)) return;
+      const key = `${target.id || s.id}:${to}`; annFilling.add(key);
+      translate(target.text, target.lang, to, { mode: 'quality', context: room.settings.context })
+        .then((tr) => { target.translations[to] = tr; saveRoom(room); emitFor(roomId, m, 'ann-tr', { msgId: m.id, id: s.id, rid, lang: to, text: tr }); })
+        .catch(() => {}).finally(() => annFilling.delete(key));
+    };
+    for (const s of room.annotations[msgId] || []) { fill(s, s, null); for (const r of s.replies || []) fill(s, r, r.id); }
   });
   socket.on('ann-close', ({ msgId } = {}) => {
     if (!annOpen.delete(msgId)) return;
@@ -1436,21 +1457,52 @@ io.on('connection', (socket) => {
       color: /^#[0-9a-f]{6}$/i.test(shape.color) ? shape.color : '#ff3b30',
       w: num(shape.w, 0.5, 400), pts: shape.pts.slice(0, 4000).map((v) => Math.round(num(v, -1e5, 1e5) * 10) / 10),
     };
-    if (s.tool === 'text' || s.tool === 'pin') {
-      s.text = clip(shape.text, 500).trim(); s.lang = me.lang; s.translations = {};
+    if (s.tool === 'text' || ANN_NOTES.has(s.tool)) {
+      s.text = clip(shape.text, 1000).trim(); s.lang = me.lang; s.translations = {};
       if (!s.text) return ack?.({ error: 'empty' });
-      if (s.tool === 'pin') s.n = list.filter((x) => x.tool === 'pin').reduce((a, x) => Math.max(a, x.n || 0), 0) + 1;
+      if (ANN_NOTES.has(s.tool)) {
+        s.n = list.filter((x) => ANN_NOTES.has(x.tool)).reduce((a, x) => Math.max(a, x.n || 0), 0) + 1;
+        s.replies = []; s.resolved = false;
+        if (s.tool === 'fix') s.status = 'open'; // open | accepted | rejected
+      }
     }
     list.push(s); saveRoom(room);
     emitFor(roomId, m, 'ann-added', { msgId, shape: s });
     ack?.({ ok: true, id: s.id });
-    if (s.text) {
-      for (const to of targetLangs(roomId, s.lang, m.dm)) {
-        translate(s.text, s.lang, to, { mode: 'quality', context: room.settings.context })
-          .then((tr) => { s.translations[to] = tr; saveRoom(room); emitFor(roomId, m, 'ann-tr', { msgId, id: s.id, lang: to, text: tr }); })
-          .catch(() => {});
-      }
+    if (s.text) annTranslate(m, s, s, null);
+  });
+  const annTranslate = (m, s, target, rid) => {
+    for (const to of targetLangs(roomId, target.lang, m.dm)) {
+      translate(target.text, target.lang, to, { mode: 'quality', context: room.settings.context })
+        .then((tr) => { target.translations[to] = tr; saveRoom(room); emitFor(roomId, m, 'ann-tr', { msgId: m.id, id: s.id, rid, lang: to, text: tr }); })
+        .catch(() => {});
     }
+  };
+  // trả lời một bình luận (mọi người được chú thích đều trả lời được)
+  socket.on('ann-reply', ({ msgId, id, text } = {}, ack) => {
+    const m = annMsg(msgId); if (!m) return ack?.({ error: 'notfound' });
+    if (room.settings.allowAnnotate === false && !isMod(me) && m.uid !== me.uid) return ack?.({ error: 'noAnnotate' });
+    const s = (room.annotations[msgId] || []).find((x) => x.id === id && ANN_NOTES.has(x.tool));
+    const tx = clip(text, 1000).trim();
+    if (!s || !tx) return ack?.({ error: 'bad' });
+    s.replies ||= [];
+    if (s.replies.length >= 100) return ack?.({ error: 'full' });
+    const r = { id: rid(5), uid: me.uid, name: me.name, color: me.color, text: tx, lang: me.lang, translations: {}, ts: Date.now() };
+    s.replies.push(r); saveRoom(room);
+    emitFor(roomId, m, 'ann-updated', { msgId, shape: s });
+    ack?.({ ok: true });
+    annTranslate(m, s, r, r.id);
+  });
+  // đánh dấu đã xử lý / mở lại; với đề xuất sửa: chấp nhận / từ chối (người tải file, chủ phòng, hoặc người đề xuất)
+  socket.on('ann-status', ({ msgId, id, resolved, status } = {}) => {
+    const m = annMsg(msgId); if (!m) return;
+    const s = (room.annotations[msgId] || []).find((x) => x.id === id && ANN_NOTES.has(x.tool)); if (!s) return;
+    const owner = isMod(me) || m.uid === me.uid;
+    if (!owner && s.uid !== me.uid) return;
+    if (typeof resolved === 'boolean') { s.resolved = resolved; s.resolvedBy = resolved ? me.name : null; }
+    if (s.tool === 'fix' && owner && ['open', 'accepted', 'rejected'].includes(status)) { s.status = status; s.resolved = status !== 'open'; s.resolvedBy = status !== 'open' ? me.name : null; }
+    saveRoom(room);
+    emitFor(roomId, m, 'ann-updated', { msgId, shape: s });
   });
   socket.on('ann-del', ({ msgId, id } = {}) => {
     const m = annMsg(msgId); if (!m) return;
@@ -1467,9 +1519,11 @@ io.on('connection', (socket) => {
   });
   // nét đang vẽ dở, con trỏ, bút laser: gửi ngay cho người cùng xem, không lưu
   socket.on('ann-live', ({ msgId, kind, data } = {}) => {
-    if (!annOpen.has(msgId) || !['cursor', 'laser', 'draft', 'end'].includes(kind)) return;
+    if (!annOpen.has(msgId) || !['cursor', 'laser', 'draft', 'end', 'view', 'present'].includes(kind)) return;
     const d = data && typeof data === 'object' ? data : {};
     const safe = { x: num(d.x, -1e5, 1e5), y: num(d.y, -1e5, 1e5) };
+    if (kind === 'view') Object.assign(safe, { w: num(d.w, 1, 1e6) }); // vùng người dẫn dắt đang xem (tâm + bề rộng)
+    if (kind === 'present') safe.on = !!d.on;
     if (kind === 'draft') Object.assign(safe, { tool: ANN_TOOLS.has(d.tool) ? d.tool : 'pen', color: /^#[0-9a-f]{6}$/i.test(d.color) ? d.color : '#ff3b30', w: num(d.w, 0.5, 400), pts: Array.isArray(d.pts) ? d.pts.slice(0, 4000).map((v) => num(v, -1e5, 1e5)) : [] });
     socket.to(annRoom(msgId)).volatile.emit('ann-live', { msgId, from: me.id, name: me.name, color: me.color, kind, data: safe });
   });
