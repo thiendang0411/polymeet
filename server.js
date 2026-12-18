@@ -1822,6 +1822,22 @@ io.on('connection', (socket) => {
     list.splice(i, 1); saveRoom(room);
     emitFor(roomId, m, 'ann-deleted', { msgId, id });
   });
+  // cục tẩy cắt một nét vẽ tay thành các đoạn còn lại (mã đoạn do máy người tẩy đặt để tẩy liên tục không phải chờ)
+  socket.on('ann-cut', ({ msgId, id, parts } = {}) => {
+    const m = annMsg(msgId); if (!m || !Array.isArray(parts) || parts.length > 60) return;
+    const list = room.annotations[msgId] || [];
+    const i = list.findIndex((x) => x.id === id);
+    if (i < 0 || !['pen', 'hl'].includes(list[i].tool) || (list[i].uid !== me.uid && !isMod(me) && m.uid !== me.uid)) return;
+    const o = list[i], used = new Set(list.map((x) => x.id));
+    const out = [];
+    for (const p of parts) {
+      if (!p || typeof p.id !== 'string' || !/^[a-z0-9]{4,20}$/i.test(p.id) || used.has(p.id) || !Array.isArray(p.pts) || p.pts.length < 4) continue;
+      used.add(p.id);
+      out.push({ ...o, id: p.id, pts: p.pts.slice(0, 4000 - (p.pts.length % 2)).map((v) => Math.round(num(v, -1e5, 1e5) * 10) / 10) });
+    }
+    list.splice(i, 1, ...out); saveRoom(room);
+    emitFor(roomId, m, 'ann-cut', { msgId, id, parts: out });
+  });
   socket.on('ann-clear', ({ msgId } = {}) => {
     const m = annMsg(msgId); if (!m || (!isMod(me) && m.uid !== me.uid)) return;
     delete room.annotations[msgId]; saveRoom(room);

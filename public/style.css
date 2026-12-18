@@ -1182,3 +1182,5 @@ body.is-mod .mn-acts.mod-only { display: flex !important; }
 .de-page .rsel { box-shadow: -6px 0 0 -3px var(--rc); }
 @media (max-width: 760px) { .de-page { padding: 32px 20px; min-height: 70vh; } .de-page .rsel::before { left: auto; right: 0; top: -14px; } }
 @media (min-width: 761px) { body.annot-open.wb-chat .catchup .cu-head { flex-wrap: wrap; } body.annot-open.wb-chat .catchup .cu-tx { flex: 1 1 160px; } }
+.an-view.tool-eraser { cursor: none; }
+.an-eraser { position: absolute; z-index: 6; pointer-events: none; border-radius: 50%; border: 2px solid rgba(29,29,31,.75); background: rgba(255,255,255,.35); box-shadow: 0 0 0 1px rgba(255,255,255,.9); }

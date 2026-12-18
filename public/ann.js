@@ -288,6 +288,7 @@
       E.tool = k;
       toolBtns.forEach((b) => b.classList.toggle('on', b.dataset.tool === k));
       view.className = `an-view tool-${k}${pdf ? ' doc' : ''}`;
+      if (k !== 'eraser') view.querySelector('.an-eraser')?.classList.add('hidden');
     }
     function toggleSide(on) { E.sideOpen = on ?? !E.sideOpen; side.classList.toggle('closed', !E.sideOpen); setTimeout(applyT, 0); }
     const px = () => SIZES[E.size] / E.scale; // độ dày nét theo đơn vị thế giới, nhìn trên màn hình luôn bằng nhau
@@ -390,7 +391,7 @@
       const p = toWorld(e);
       const tool = E.space || e.button === 1 ? 'pan' : E.tool;
       if (tool === 'pan') { userMoved(); E.pan = { x: e.clientX, y: e.clientY, tx: E.tx, ty: E.ty }; view.classList.add('grabbing'); return; }
-      if (tool === 'eraser') { erase(e); E.erasing = true; return; }
+      if (tool === 'eraser') { E.erasing = true; E.eraseLast = null; erase(e); return; }
       if (tool === 'text' || tool === 'pin') { e.preventDefault(); return askText(tool, p, e); }
       if (tool === 'laser') { E.laser = true; laserDot(p, ctx.S.me?.color || '#ff3b30'); sendLive('laser', p, true); return; }
       const w = NOTE_TOOLS.has(tool) ? 2.4 / E.scale : px() * (tool === 'hl' ? 4 : 1);
@@ -411,6 +412,7 @@
       if (e.target.closest?.('.an-card')) return;
       const p = toWorld(e);
       if (E.pan) { E.tx = E.pan.tx + e.clientX - E.pan.x; E.ty = E.pan.ty + e.clientY - E.pan.y; if (pdf) clampPan(); applyT(); return; }
+      if (E.tool === 'eraser') eraserRing(e);
       if (E.erasing) { erase(e); return; }
       if (E.laser) { laserDot(p, ctx.S.me?.color || '#ff3b30'); sendLive('laser', p); return; }
       if (E.draw) {
@@ -478,14 +480,80 @@
       inp.addEventListener('keydown', (ev) => { ev.stopPropagation(); if (ev.key === 'Enter' && !ev.shiftKey) { ev.preventDefault(); done(true); } if (ev.key === 'Escape') done(false); });
       inp.addEventListener('blur', () => done(true));
     }
+    // ===== Cục tẩy: nét vẽ tay bị cắt đúng đoạn đi qua, hình khác bị xóa khi chạm =====
+    const ERASE_PX = [10, 20, 40]; // bán kính trên màn hình theo 3 cỡ
+    const ring = h('div', { class: 'an-eraser hidden' });
+    view.append(ring);
+    function eraserRing(e) {
+      const r = ERASE_PX[E.size], rr = view.getBoundingClientRect();
+      ring.classList.remove('hidden');
+      ring.style.cssText = `width:${r * 2}px;height:${r * 2}px;left:${e.clientX - rr.left - r}px;top:${e.clientY - rr.top - r}px`;
+    }
+    view.addEventListener('pointerleave', () => ring.classList.add('hidden'));
+    const segDist = (px, py, ax, ay, bx, by) => {
+      const dx = bx - ax, dy = by - ay, L = dx * dx + dy * dy;
+      const k = L ? Math.max(0, Math.min(1, ((px - ax) * dx + (py - ay) * dy) / L)) : 0;
+      return Math.hypot(px - ax - k * dx, py - ay - k * dy);
+    };
+    function shapeDist(s, x, y) { // khoảng cách từ điểm tới đường viền hình (đơn vị thế giới)
+      const p = s.pts;
+      if (s.tool === 'line' || s.tool === 'arrow') return segDist(x, y, p[0], p[1], p[2], p[3]);
+      if (s.tool === 'rect') {
+        const R = rectOf(p), [a, b, c, d] = [R.x, R.y, R.x + R.w, R.y + R.h];
+        return Math.min(segDist(x, y, a, b, c, b), segDist(x, y, c, b, c, d), segDist(x, y, c, d, a, d), segDist(x, y, a, d, a, b));
+      }
+      if (s.tool === 'ellipse') {
+        const R = rectOf(p), cx = R.x + R.w / 2, cy = R.y + R.h / 2;
+        let best = Infinity, px0 = cx + R.w / 2, py0 = cy;
+        for (let i = 1; i <= 48; i++) { const a = (i / 48) * Math.PI * 2, px1 = cx + Math.cos(a) * R.w / 2, py1 = cy + Math.sin(a) * R.h / 2; best = Math.min(best, segDist(x, y, px0, py0, px1, py1)); px0 = px1; py0 = py1; }
+        return best;
+      }
+      return Infinity;
+    }
+    function cutStroke(s, path, r) { // trả về các đoạn còn lại, hoặc null nếu không chạm
+      const p = s.pts, keep = [];
+      let cur = [], hit = false;
+      const near = (x, y) => path.some(([ax, ay, bx, by]) => segDist(x, y, ax, ay, bx, by) <= r);
+      for (let i = 0; i + 1 < p.length; i += 2) {
+        const pts = [[p[i], p[i + 1]]];
+        if (i + 3 < p.length) { // chia nhỏ đoạn dài để cắt đúng chỗ
+          const n = Math.min(40, Math.ceil(Math.hypot(p[i + 2] - p[i], p[i + 3] - p[i + 1]) / (r / 2)));
+          for (let k = 1; k < n; k++) pts.push([p[i] + (p[i + 2] - p[i]) * k / n, p[i + 1] + (p[i + 3] - p[i + 1]) * k / n]);
+        }
+        for (const [x, y] of pts) {
+          if (near(x, y)) { hit = true; if (cur.length >= 4) keep.push(cur); cur = []; } else cur.push(r1(x), r1(y));
+        }
+      }
+      if (cur.length >= 4) keep.push(cur);
+      return hit ? keep : null;
+    }
+    const newId = () => Math.random().toString(36).slice(2, 12).padEnd(10, '0');
     function erase(e) {
-      const el = document.elementFromPoint(e.clientX, e.clientY)?.closest?.('[data-id]');
-      if (!el || !shapesSvg.contains(el)) return;
-      const s = ctx.shapes(m.id).find((x) => x.id === el.dataset.id);
-      if (!s || s._del) return;
-      if (!canDel(s)) { ctx.toast(t('ann.onlyOwn')); return; }
-      s._del = true;
-      socket.emit('ann-del', { msgId: m.id, id: s.id });
+      const p = toWorld(e), r = ERASE_PX[E.size] / E.scale;
+      const last = E.eraseLast || p; E.eraseLast = p;
+      const path = [[last.x, last.y, p.x, p.y]];
+      const list = ctx.shapes(m.id);
+      let denied = false, changed = false;
+      for (const s of [...list]) {
+        if (s._del) continue;
+        let gone = false, parts = null;
+        if (s.tool === 'pen' || s.tool === 'hl') { parts = cutStroke(s, path, r + s.w / 2); if (!parts) continue; }
+        else if (shapeDist(s, p.x, p.y) <= r + s.w / 2) gone = true;
+        else {
+          const el = document.elementFromPoint(e.clientX, e.clientY)?.closest?.('[data-id]');
+          gone = !!el && shapesSvg.contains(el) && el.dataset.id === s.id;
+        }
+        if (!gone && !parts) continue;
+        if (!canDel(s)) { denied = true; continue; }
+        changed = true;
+        if (gone || !parts.length) { s._del = true; socket.emit('ann-del', { msgId: m.id, id: s.id }); continue; }
+        const out = parts.map((pts) => ({ id: newId(), pts }));
+        const i = list.indexOf(s); // cắt ngay trên máy mình để tẩy tiếp liền tay
+        list.splice(i, 1, ...out.map((o) => ({ ...s, id: o.id, pts: o.pts })));
+        socket.emit('ann-cut', { msgId: m.id, id: s.id, parts: out });
+      }
+      if (changed) E.renderShapes();
+      if (denied && !E.deniedShown) { E.deniedShown = true; ctx.toast(t('ann.onlyOwn')); setTimeout(() => { E.deniedShown = false; }, 3000); }
     }
     const canDel = (s) => s.uid === S.me.uid || ctx.isMod() || m.uid === S.me.uid;
     const isOwner = () => ctx.isMod() || m.uid === S.me.uid;

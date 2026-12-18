@@ -1703,6 +1703,15 @@
     const m = S.msgs.get(msgId); if (m) drawAnnOverlay(m);
     window.PMAnn?.event('deleted', msgId, id); refreshDocCard(msgId); renderFiles();
   });
+  socket.on('ann-cut', ({ msgId, id, parts }) => {
+    const l = S.ann.get(msgId) || [];
+    const i = l.findIndex((x) => x.id === id);
+    const fresh = parts.filter((p) => !l.some((x) => x.id === p.id));
+    if (i >= 0) l.splice(i, 1, ...fresh); else l.push(...fresh);
+    S.ann.set(msgId, l);
+    const m = S.msgs.get(msgId); if (m) drawAnnOverlay(m);
+    window.PMAnn?.event('deleted', msgId, id); refreshDocCard(msgId);
+  });
   socket.on('ann-cleared', ({ msgId, by }) => {
     S.ann.delete(msgId);
     const m = S.msgs.get(msgId); if (m) drawAnnOverlay(m);
