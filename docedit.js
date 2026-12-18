@@ -37,6 +37,38 @@ function cellRaw(cell) {
   }
   return v;
 }
+// ---------- Định dạng ô (màu, chữ, viền, căn lề) để hiển thị giống Excel ----------
+const THEME = ['FFFFFF', '000000', 'E7E6E6', '44546A', '4472C4', 'ED7D31', 'A5A5A5', 'FFC000', '5B9BD5', '70AD47'];
+const INDEXED = { 8: '000000', 9: 'FFFFFF', 10: 'FF0000', 11: '00FF00', 12: '0000FF', 13: 'FFFF00', 22: 'C0C0C0', 23: '808080' };
+function colorOf(c) {
+  if (!c) return null;
+  let hex = c.argb ? String(c.argb).slice(-6) : c.theme != null ? THEME[c.theme] : c.indexed != null ? INDEXED[c.indexed] : null;
+  if (!hex || !/^[0-9a-f]{6}$/i.test(hex)) return null;
+  if (c.tint) {
+    const t = Number(c.tint);
+    hex = [0, 2, 4].map((i) => { const v = parseInt(hex.slice(i, i + 2), 16); return Math.round(t < 0 ? v * (1 + t) : v + (255 - v) * t).toString(16).padStart(2, '0'); }).join('');
+  }
+  return `#${hex.toLowerCase()}`;
+}
+const BW = { thin: 1, hair: 1, dotted: 1, dashed: 1, dashDot: 1, dashDotDot: 1, medium: 2, mediumDashed: 2, mediumDashDot: 2, mediumDashDotDot: 2, slantDashDot: 2, thick: 3, double: 3 };
+function styleOf(cell) {
+  const f = cell.font || {}, a = cell.alignment || {}, fill = cell.fill, b = cell.border || {};
+  const s = {};
+  if (f.bold) s.b = 1; if (f.italic) s.i = 1; if (f.underline) s.u = 1; if (f.strike) s.x = 1;
+  if (f.size) s.z = f.size;
+  const fc = colorOf(f.color); if (fc && fc !== '#000000') s.c = fc;
+  if (fill?.type === 'pattern' && fill.pattern && fill.pattern !== 'none') { const bg = colorOf(fill.fgColor) || colorOf(fill.bgColor); if (bg) s.bg = bg; }
+  if (a.horizontal && a.horizontal !== 'general') s.h = a.horizontal === 'centerContinuous' ? 'center' : a.horizontal;
+  if (a.vertical) s.v = a.vertical;
+  if (a.wrapText) s.w = 1;
+  if (a.indent) s.n = a.indent;
+  for (const [side, k] of [['top', 't'], ['left', 'l'], ['bottom', 'bo'], ['right', 'r']]) {
+    const x = b[side]; if (!x?.style) continue;
+    s[k] = `${BW[x.style] || 1}px ${x.style === 'double' ? 'double' : /dot/i.test(x.style) ? 'dotted' : /dash/i.test(x.style) ? 'dashed' : 'solid'} ${colorOf(x.color) || '#000000'}`;
+  }
+  return Object.keys(s).length ? s : null;
+}
+
 async function loadSheet(file, kind) {
   const wb = new (X().Workbook)();
   if (kind === 'csv') await wb.csv.readFile(file); else await wb.xlsx.readFile(file);
@@ -45,13 +77,20 @@ async function loadSheet(file, kind) {
   const names = {};
   for (const d of wb.definedNames?.model || []) if (d?.name && d.ranges?.[0] && !/^_xlnm\./i.test(d.name)) names[d.name.toUpperCase()] = d.ranges[0];
   wb.eachSheet((ws) => {
-    const cells = {}, cache = {}, fmt = {};
+    const cells = {}, cache = {}, fmt = {}, sty = {}, styles = [], styleIdx = new Map();
     let rows = 0, cols = 0;
     ws.eachRow({ includeEmpty: false }, (row, r) => {
       if (r > MAX_ROWS) return;
-      row.eachCell({ includeEmpty: false }, (cell, c) => {
+      row.eachCell({ includeEmpty: true }, (cell, c) => {
         if (c > MAX_COLS) return;
         if (cell.isMerged && cell.master !== cell) return;
+        const st = styleOf(cell);
+        if (st) {
+          const sk = JSON.stringify(st);
+          if (!styleIdx.has(sk)) { styleIdx.set(sk, styles.length); styles.push(st); }
+          sty[`${r - 1},${c - 1}`] = styleIdx.get(sk);
+          if (st.bg || st.t || st.bo || st.l || st.r) { rows = Math.max(rows, r); cols = Math.max(cols, c); }
+        }
         const raw = cellRaw(cell);
         if (raw === '' || raw == null) return;
         const k = `${r - 1},${c - 1}`;
@@ -70,7 +109,11 @@ async function loadSheet(file, kind) {
     for (let c = 1; c <= Math.max(cols, 1); c++) { const w = ws.getColumn(c).width; widths.push(w ? Math.round(Math.min(60, Math.max(4, w)) * 7.5) : 0); }
     const merges = Object.keys(ws._merges || {}).map((k) => ws._merges[k].model).filter(Boolean)
       .map((m) => ({ r: m.top - 1, c: m.left - 1, rs: m.bottom - m.top + 1, cs: m.right - m.left + 1 }));
-    sheets.push({ name: ws.name, cells, cache, fmt, rows, cols, widths, merges, dirty: {}, hidden: !!(ws.state && ws.state !== 'visible') });
+    const rowH = [];
+    for (let r = 1; r <= Math.min(rows, MAX_ROWS); r++) { const hh = ws.getRow(r).height; rowH.push(hh ? Math.round(hh * 4 / 3) : 0); }
+    const view = (ws.views || [])[0] || {};
+    const freeze = view.state === 'frozen' ? { r: Math.min(view.ySplit || 0, 50), c: Math.min(view.xSplit || 0, 20) } : null;
+    sheets.push({ name: ws.name, cells, cache, fmt, sty, styles, rowH, freeze, noGrid: view.showGridLines === false, rows, cols, widths, merges, dirty: {}, hidden: !!(ws.state && ws.state !== 'visible') });
   });
   if (!sheets.length) sheets.push({ name: 'Sheet1', cells: {}, rows: 0, cols: 0, widths: [], merges: [], dirty: {} });
   return { kind: 'sheet', sheets, names };

@@ -112,7 +112,9 @@
   };
   const fmtNum = (v, f) => {
     if (typeof v !== 'number' || !f) return null;
-    const sec = String(f).split(';')[v < 0 && String(f).includes(';') ? 1 : 0] || String(f);
+    const secs = String(f).split(';');
+    if (v === 0 && secs.length >= 3) { const z = secs[2]; if (!/[0#?]/.test(z)) return z.replace(/[_*]./g, '').replace(/\\(.)/g, '$1').replace(/"/g, '').trim(); }
+    const sec = secs[v < 0 && secs.length > 1 ? 1 : 0] || String(f);
     const clean = (x) => x.replace(/\[[^\]]*\]/g, '').replace(/[_*]./g, '').replace(/\\(.)/g, '$1').replace(/"([^"]*)"/g, '$1');
     const first = sec.search(/[0#?]/), last = Math.max(sec.lastIndexOf('0'), sec.lastIndexOf('#'), sec.lastIndexOf('?'));
     const pre = first < 0 ? '' : clean(sec.slice(0, first));
@@ -122,7 +124,7 @@
     const grp = /[#0],[#0]/.test(sec);
     let x = Math.abs(pct ? v * 100 : v);
     const body = x.toLocaleString('en-US', { minimumFractionDigits: dec, maximumFractionDigits: dec, useGrouping: grp });
-    const neg = v < 0 && !String(f).includes(';') ? '-' : '';
+    const neg = v < 0 && secs.length < 2 ? '-' : '';
     return `${neg}${pre}${body}${pct ? '%' : ''}${suf}`.trim();
   };
   const dateParts = (v) => { const d = new Date(typeof v === 'number' ? Math.round((v - 25569) * 864e5) : String(v)); if (Number.isNaN(+d)) throw ERR('#VALUE!'); return d; };
@@ -185,6 +187,11 @@
       if (exact) j = top.findIndex((v) => str(v).toLowerCase() === str(a[0]).toLowerCase());
       else top.forEach((v, k) => { if (typeof v === 'number' && v <= num(a[0])) j = k; });
       if (j < 0) throw ERR('#N/A'); return tb[ri][j];
+    },
+    LOOKUP: (a) => { // tìm gần đúng: giá trị lớn nhất <= khóa trong vùng đã sắp xếp
+      const l = arr(a[1]), rv = a[2] ? arr(a[2]) : l, key = a[0];
+      let j = -1; for (let i = 0; i < l.length; i++) { const v = l[i]; if (v === '' || v == null) continue; if (typeof key === 'number' ? typeof v === 'number' && v <= key : str(v).toLowerCase() <= str(key).toLowerCase()) j = i; }
+      if (j < 0) throw ERR('#N/A'); return rv[j];
     },
     CHOOSE: (a) => { const i = num(a[0]); if (i < 1 || i >= a.length) throw ERR('#VALUE!'); return a[i]; },
     SWITCH: (a) => { for (let i = 1; i + 1 < a.length; i += 2) if (str(a[i]).toLowerCase() === str(a[0]).toLowerCase()) return a[i + 1]; if (a.length % 2 === 0) return a[a.length - 1]; throw ERR('#N/A'); },
@@ -421,7 +428,7 @@
     body.replaceChildren(h('div', { class: 'de-sheet glass' },
       h('div', { class: 'de-bar' }, nameBox, fnHelp, h('span', { class: 'de-fxl' }, 'ƒ'), fx), grid, tabs));
     grid.append(editor);
-    let table, tbody, shown = 0, nRows = 0, nCols = 0, covered = new Set(), mergeAt = new Map();
+    let table, tbody, shown = 0, nRows = 0, nCols = 0, covered = new Set(), mergeAt = new Map(), frozen = { r: 0, c: 0, tops: [], lefts: [] };
 
     fnHelp.onclick = () => ctx.toast(t('de.fnList'), { ms: 9000 });
     const sh = () => st.sheets[si];
@@ -435,11 +442,38 @@
       const cols = h('colgroup', {}, h('col', { style: 'width:46px' }), ...Array.from({ length: nCols }, (_, c) => h('col', { style: `width:${s.widths?.[c] || 96}px` })));
       const head = h('thead', {}, h('tr', {}, h('th', { class: 'corner' }), ...Array.from({ length: nCols }, (_, c) => h('th', { 'data-c': c }, colName(c)))));
       tbody = h('tbody');
-      table = h('table', { class: 'de-table' }, cols, head, tbody);
+      table = h('table', { class: `de-table${s.noGrid ? ' nogrid' : ''}` }, cols, head, tbody);
+      // cố định dòng/cột như trong Excel (Freeze Panes)
+      const fz = { ...(s.freeze || { r: 0, c: 0 }) };
+      // ô gộp cắt ngang đường cố định: cố định luôn cả ô gộp để không đè lên phần cuộn
+      for (const mg of s.merges || []) {
+        if (fz.r && mg.r < fz.r && mg.r + mg.rs > fz.r) fz.r = Math.min(mg.r + mg.rs, 50);
+        if (fz.c && mg.c < fz.c && mg.c + mg.cs > fz.c) fz.c = Math.min(mg.c + mg.cs, 20);
+      }
+      frozen = { r: fz.r, c: fz.c, tops: [], lefts: [] };
+      let y = 24; for (let r = 0; r < fz.r; r++) { frozen.tops.push(y); y += s.rowH?.[r] || 24; }
+      let x = 46; for (let c = 0; c < fz.c; c++) { frozen.lefts.push(x); x += s.widths?.[c] || 96; }
       table.style.width = `${46 + Array.from({ length: nCols }, (_, c) => s.widths?.[c] || 96).reduce((x, y) => x + y, 0)}px`;
       grid.replaceChildren(table, editor);
-      shown = 0; more();
+      grid.scrollTop = 0; grid.scrollLeft = 0;
+      shown = 0; more(); fixFrozen();
       paintSel(); renderTabs();
+    }
+    // đo chiều cao/độ rộng thật của vùng cố định (chữ to, xuống dòng làm dòng cao hơn số trong file)
+    function fixFrozen() {
+      if (!frozen.r && !frozen.c) return;
+      const headH = table.tHead.getBoundingClientRect().height;
+      let y = headH;
+      for (let r = 0; r < frozen.r; r++) {
+        frozen.tops[r] = y;
+        const tr = tbody.rows[r]; if (!tr) break;
+        tr.cells[0].style.top = `${y}px`;
+        for (const cell of tr.querySelectorAll('td.fzr')) cell.style.top = `${y}px`;
+        y += tr.getBoundingClientRect().height;
+      }
+      const ths = tbody.rows[0]?.cells[0]; let x = ths ? ths.getBoundingClientRect().width : 46;
+      for (let c = 0; c < frozen.c; c++) { frozen.lefts[c] = x; x += sh().widths?.[c] || 96; }
+      for (const cell of tbody.querySelectorAll('td.fzc')) { const c = Number(cell.dataset.k.split(',')[1]); cell.style.left = `${frozen.lefts[c]}px`; }
     }
     function more() {
       const end = Math.min(nRows, shown + 150);
@@ -447,6 +481,8 @@
       for (let r = shown; r < end; r++) {
         const tr = document.createElement('tr');
         const th = document.createElement('th'); th.textContent = r + 1; th.dataset.r = r; tr.append(th);
+        const rh = sh().rowH?.[r]; if (rh) tr.style.height = `${rh}px`;
+        if (r < frozen.r) { tr.classList.add('fz'); th.style.top = `${frozen.tops[r]}px`; }
         for (let c = 0; c < nCols; c++) {
           const k = key(r, c); if (covered.has(k)) continue;
           const cell = document.createElement('td'); cell.dataset.k = k;
@@ -457,12 +493,44 @@
       }
       tbody.append(frag); shown = end;
     }
+    const styleAt = (r, c) => { const s = sh(); const i = s.sty?.[key(r, c)]; return i == null ? null : s.styles[i]; };
+    function cssOf(r, c) {
+      const s = styleAt(r, c); const css = [];
+      if (s) {
+        if (s.b) css.push('font-weight:700'); if (s.i) css.push('font-style:italic');
+        if (s.u || s.x) css.push(`text-decoration:${s.u ? 'underline ' : ''}${s.x ? 'line-through' : ''}`);
+        if (s.z) css.push(`font-size:${Math.round(s.z * 1.3)}px`);
+        if (s.c) css.push(`color:${s.c}`); if (s.bg) css.push(`background:${s.bg}`);
+        if (s.h) css.push(`text-align:${s.h === 'fill' || s.h === 'distributed' ? 'left' : s.h}`);
+        if (s.v) css.push(`vertical-align:${s.v === 'middle' || s.v === 'center' ? 'middle' : s.v}`);
+        if (s.w) css.push('white-space:normal;word-break:break-word;line-height:1.25');
+        if (s.n) css.push(`padding-left:${6 + s.n * 9}px`);
+      }
+      // viền: mỗi ô vẽ cạnh phải + dưới; cạnh trên/trái chỉ vẽ khi ô bên cạnh không vẽ sẵn
+      const up = r > 0 ? styleAt(r - 1, c) : null, lf = c > 0 ? styleAt(r, c - 1) : null;
+      const sh2 = [];
+      const line = (v) => { const m = /^(\d)px (\w+) (#[0-9a-f]{6})$/.exec(v); return m ? [Number(m[1]), m[3]] : [1, '#000']; };
+      if (s?.r) { const [w, col] = line(s.r); sh2.push(`inset -${w}px 0 0 ${col}`); }
+      if (s?.bo) { const [w, col] = line(s.bo); sh2.push(`inset 0 -${w}px 0 ${col}`); }
+      if (s?.t && !up?.bo) { const [w, col] = line(s.t); sh2.push(`inset 0 ${w}px 0 ${col}`); }
+      if (s?.l && !lf?.r) { const [w, col] = line(s.l); sh2.push(`inset ${w}px 0 0 ${col}`); }
+      if (sh2.length) css.push(`--bd:${sh2.join(',')}`);
+      if (r < frozen.r) css.push(`position:sticky;top:${frozen.tops[r]}px;z-index:2`);
+      if (c < frozen.c) css.push(`position:sticky;left:${frozen.lefts[c]}px;z-index:${r < frozen.r ? 3 : 2}`);
+      return css.join(';');
+    }
     function paint(cell, r, c) {
+      cell.style.cssText = cssOf(r, c);
+      const fz = `${r < frozen.r ? ' fzr' : ''}${c < frozen.c ? ' fzc' : ''}`;
       const raw = sh().cells[key(r, c)];
-      if (raw == null || raw === '') { cell.textContent = ''; cell.className = ''; return; }
+      if (raw == null || raw === '') { cell.textContent = ''; cell.className = fz.trim(); return; }
       const v = calc.value(si, r, c);
       cell.textContent = show(v, sh().fmt?.[key(r, c)]);
-      cell.className = `${typeof v === 'number' ? 'n' : ''}${isErr(v) ? ' err' : ''}${String(raw).startsWith('=') ? ' f' : ''}`;
+      // như Excel: chữ dài tràn sang ô trống bên phải (không xuống dòng, không phải số)
+      const st0 = styleAt(r, c);
+      const spill = typeof v === 'string' && !st0?.w && (!st0?.h || st0.h === 'left') && !mergeAt.has(key(r, c))
+        && (sh().cells[key(r, c + 1)] == null || sh().cells[key(r, c + 1)] === '') && c + 1 < nCols;
+      cell.className = `${typeof v === 'number' ? 'n' : ''}${isErr(v) ? ' err' : ''}${String(raw).startsWith('=') ? ' f' : ''}${fz}${spill ? ' spill' : ''}`;
     }
     function repaintAll() { calc.reset(); for (const cell of tbody.querySelectorAll('td')) { const [r, c] = cell.dataset.k.split(',').map(Number); paint(cell, r, c); } }
     grid.addEventListener('scroll', () => { if (grid.scrollTop + grid.clientHeight > grid.scrollHeight - 400 && shown < nRows) more(); hideEditorIfOff(); });
