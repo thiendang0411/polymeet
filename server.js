@@ -56,8 +56,31 @@ for (const f of fs.readdirSync(ROOMS_DIR)) {
   try { const r = JSON.parse(fs.readFileSync(path.join(ROOMS_DIR, f), 'utf8')); rooms.set(r.id, r); } catch { /* bỏ qua */ }
 }
 const saveTimers = new Map();
+// Gói Render miễn phí mất ổ đĩa khi máy chủ khởi động lại: giữ riêng phần cài đặt của phòng
+// (phòng chờ, khóa phòng, quyền, tên, người đã được duyệt) trong kho bền vững để không bị trả về mặc định.
+const essSaved = new Map();
+function roomEssentials(r) {
+  const adm = Object.entries(r.admitted || {}).slice(-300);
+  return { settings: r.settings, title: r.title || '', admitted: Object.fromEntries(adm), banned: (r.banned || []).slice(-300) };
+}
+function saveEssentials(r) {
+  const ess = roomEssentials(r), js = JSON.stringify(ess);
+  if (essSaved.get(r.id) === js) return;
+  essSaved.set(r.id, js);
+  db.set(`room:${r.id}`, ess).catch((e) => console.log('Lưu cài đặt phòng lỗi:', String(e.message).slice(0, 120)));
+}
+function restoreEssentials(r) {
+  const ess = db.get(`room:${r.id}`);
+  if (!ess) return;
+  if (ess.settings) r.settings = { ...r.settings, ...ess.settings };
+  if (ess.title) r.title = ess.title;
+  r.admitted = { ...(ess.admitted || {}), ...(r.admitted || {}) };
+  r.banned = [...new Set([...(ess.banned || []), ...(r.banned || [])])];
+  essSaved.set(r.id, JSON.stringify(roomEssentials(r)));
+}
 function saveRoom(r) {
   clearTimeout(saveTimers.get(r.id));
+  if (rooms.get(r.id) === r) saveEssentials(r);
   saveTimers.set(r.id, setTimeout(() => { if (rooms.get(r.id) === r) fs.writeFile(path.join(ROOMS_DIR, `${r.id}.json`), JSON.stringify(r), () => {}); }, 800)); // phòng đã xoá thì không ghi lại
 }
 // Mã phòng tự ký (HMAC) để link mời vẫn dùng được kể cả khi máy chủ khởi động lại và mất dữ liệu
@@ -90,7 +113,7 @@ function createRoom() {
 function getRoom(id) {
   id = String(id || '');
   let r = rooms.get(id);
-  if (!r && signedId(id)) { r = newRoom(id); rooms.set(id, r); saveRoom(r); }
+  if (!r && signedId(id)) { r = newRoom(id); restoreEssentials(r); rooms.set(id, r); saveRoom(r); }
   if (r) { r.settings = { ...DEFAULT_SETTINGS, ...r.settings }; r.annotations ||= {}; r.devices ||= {}; r.tasks ||= []; }
   return r;
 }
@@ -753,7 +776,7 @@ app.post('/api/admin/room/:id/delete', adminOnly, (req, res) => {
   clearClock(r.id);
   for (const wid of R.waiting.keys()) io.to(wid).emit('denied', { by: ADMIN_ACTOR.name });
   setTimeout(() => { for (const sid of [...R.users.keys(), ...R.waiting.keys()]) io.sockets.sockets.get(sid)?.disconnect(true); runtime.delete(r.id); }, 1500);
-  rooms.delete(r.id);
+  rooms.delete(r.id); essSaved.delete(r.id); db.set(`room:${r.id}`, null).catch(() => {});
   clearTimeout(saveTimers.get(r.id));
   fs.unlink(path.join(ROOMS_DIR, `${r.id}.json`), () => {});
   res.json({ ok: true });
@@ -1243,7 +1266,6 @@ function applyRoomSettings(r, by, patch = {}) {
   }
   if (!s.lobby) {
     for (const [wid, w] of [...R.waiting]) {
-      if (w.rejoin) continue; // người đã rời phòng vẫn phải được duyệt
       R.waiting.delete(wid);
       const t = rid(12); r.admitted[t] = { name: w.name, role: 'guest', did: w.did };
       io.to(wid).emit('admitted', { token: t });
@@ -1330,7 +1352,7 @@ io.on('connection', (socket) => {
 
     if (!role) {
       if (r.settings.locked) return ack({ error: 'locked' });
-      if (r.settings.lobby || rejoin) {
+      if (r.settings.lobby) { // phòng chờ đã tắt thì người vào lại cũng vào thẳng
         leaveWaiting();
         waitingIn = id;
         R.waiting.set(socket.id, { id: socket.id, name, lang, ts: Date.now(), rejoin, token: rejoin ? guestToken : null, did, ip: ipAddr });
