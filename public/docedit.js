@@ -14,11 +14,14 @@
   const isErr = (v) => v && typeof v === 'object' && 'err' in v;
 
   function tokenize(src) {
+    src = String(src).replace(/_xl(?:fn|ws|udf)\./gi, ''); // Excel lưu hàm mới kèm tiền tố _xlfn.
     const out = []; let i = 0;
     const re = {
       ws: /^\s+/, num: /^(\d+(\.\d*)?|\.\d+)([eE][+-]?\d+)?/, str: /^"((?:[^"]|"")*)"/,
       ref: /^(?:(?:'((?:[^']|'')+)'|([A-Za-z_À-ỹ][\wÀ-ỹ.]*))!)?\$?([A-Za-z]{1,3})\$?(\d{1,6})(?::\$?([A-Za-z]{1,3})\$?(\d{1,6}))?(?![\w(])/,
-      fn: /^([A-Za-z][A-Za-z0-9.]*)\s*\(/, bool: /^(TRUE|FALSE)(?![\w(])/i,
+      col: /^(?:(?:'((?:[^']|'')+)'|([A-Za-z_À-ỹ][\wÀ-ỹ.]*))!)?\$?([A-Za-z]{1,3}):\$?([A-Za-z]{1,3})(?![\w(])/,
+      fn: /^([A-Za-z][A-Za-z0-9._]*)\s*\(/, bool: /^(TRUE|FALSE)(?![\w(])/i,
+      name: /^([A-Za-z_\\À-ỹ][\wÀ-ỹ.]*)(?![\w(!])/,
       op: /^(<=|>=|<>|[-+*/^&=<>%(),:;])/,
     };
     while (i < src.length) {
@@ -33,7 +36,12 @@
         const b = m[5] ? { r: Number(m[6]) - 1, c: colNum(m[5]) } : null;
         out.push({ t: 'ref', sheet, a, b }); i += m[0].length; continue;
       }
+      if ((m = re.col.exec(s))) {
+        const sheet = m[1] ? m[1].replace(/''/g, "'") : m[2] || null;
+        out.push({ t: 'ref', sheet, a: { r: 0, c: colNum(m[3]) }, b: { r: 1e6, c: colNum(m[4]) }, whole: true }); i += m[0].length; continue;
+      }
       if ((m = re.fn.exec(s))) { out.push({ t: 'fn', v: m[1].toUpperCase() }); i += m[0].length; continue; }
+      if ((m = re.name.exec(s))) { out.push({ t: 'name', v: m[1].toUpperCase() }); i += m[0].length; continue; }
       if ((m = re.op.exec(s))) { out.push({ t: 'op', v: m[1] === ';' ? ',' : m[1] }); i += m[0].length; continue; }
       throw new Error('#NAME?');
     }
@@ -54,6 +62,7 @@
       const x = peek(); if (!x) throw new Error('#ERROR!');
       if (x.t === 'num' || x.t === 'str' || x.t === 'bool') { p++; return { k: x.v }; }
       if (x.t === 'ref') { p++; return { ref: x }; }
+      if (x.t === 'name') { p++; return { name: x.v }; }
       if (x.t === 'fn') {
         p++; const args = [];
         if (!isOp(')')) { args.push(cmp()); while (isOp(',')) { p++; args.push(cmp()); } }
@@ -95,6 +104,28 @@
     };
   };
   const roundTo = (x, d, mode) => { const f = 10 ** d; const v = x * f; const r = mode === 'up' ? Math.sign(v) * Math.ceil(Math.abs(v) - 1e-9) : mode === 'down' ? Math.sign(v) * Math.floor(Math.abs(v) + 1e-9) : Math.sign(v) * Math.round(Math.abs(v) + 1e-9); return r / f; };
+  const arr = (a) => (a && a.range ? a.range.flat() : [a]);
+  const multiCrit = (a, from) => { // các cặp (vùng, điều kiện) của SUMIFS/COUNTIFS...
+    const pairs = []; for (let i = from; i + 1 < a.length; i += 2) pairs.push([arr(a[i]), crit(a[i + 1])]);
+    const n = pairs[0]?.[0].length || 0;
+    return Array.from({ length: n }, (_, i) => pairs.every(([rg, t]) => t(rg[i])));
+  };
+  const fmtNum = (v, f) => {
+    if (typeof v !== 'number' || !f) return null;
+    const sec = String(f).split(';')[v < 0 && String(f).includes(';') ? 1 : 0] || String(f);
+    const clean = (x) => x.replace(/\[[^\]]*\]/g, '').replace(/[_*]./g, '').replace(/\\(.)/g, '$1').replace(/"([^"]*)"/g, '$1');
+    const first = sec.search(/[0#?]/), last = Math.max(sec.lastIndexOf('0'), sec.lastIndexOf('#'), sec.lastIndexOf('?'));
+    const pre = first < 0 ? '' : clean(sec.slice(0, first));
+    const suf = last < 0 ? '' : clean(sec.slice(last + 1).replace(/%/g, '').replace(/^[.,]+/, ''));
+    const pct = sec.includes('%');
+    const dec = (sec.match(/\.([0#?]+)/)?.[1] || '').replace(/[#?]/g, '').length;
+    const grp = /[#0],[#0]/.test(sec);
+    let x = Math.abs(pct ? v * 100 : v);
+    const body = x.toLocaleString('en-US', { minimumFractionDigits: dec, maximumFractionDigits: dec, useGrouping: grp });
+    const neg = v < 0 && !String(f).includes(';') ? '-' : '';
+    return `${neg}${pre}${body}${pct ? '%' : ''}${suf}`.trim();
+  };
+  const dateParts = (v) => { const d = new Date(typeof v === 'number' ? Math.round((v - 25569) * 864e5) : String(v)); if (Number.isNaN(+d)) throw ERR('#VALUE!'); return d; };
   const FN = {
     SUM: (a) => numsOf(a).reduce((s, x) => s + x, 0),
     PRODUCT: (a) => numsOf(a).reduce((s, x) => s * x, 1),
@@ -119,6 +150,66 @@
     SUMIF: (a) => { const t = crit(a[1]); const rg = a[0].range.flat(); const sr = (a[2] || a[0]).range.flat(); return rg.reduce((s, v, i) => s + (t(v) && typeof sr[i] === 'number' ? sr[i] : 0), 0); },
     COUNTIF: (a) => { const t = crit(a[1]); return a[0].range.flat().filter((v) => t(v)).length; },
     AVERAGEIF: (a) => { const t = crit(a[1]); const rg = a[0].range.flat(); const sr = (a[2] || a[0]).range.flat(); const v = rg.map((x, i) => (t(x) && typeof sr[i] === 'number' ? sr[i] : null)).filter((x) => x != null); if (!v.length) throw ERR('#DIV/0!'); return v.reduce((s, x) => s + x, 0) / v.length; },
+    SUMPRODUCT: (a) => {
+      const ls = a.map(arr); const n = ls[0].length; if (ls.some((l) => l.length !== n)) throw ERR('#VALUE!');
+      let t = 0; for (let i = 0; i < n; i++) { let p = 1; for (const l of ls) { const v = l[i]; if (isErr(v)) throw v; p *= typeof v === 'number' ? v : typeof v === 'boolean' ? +v : 0; } t += p; } return t;
+    },
+    SUMIFS: (a) => { const ok = multiCrit(a, 1), sr = arr(a[0]); return ok.reduce((s, y, i) => s + (y && typeof sr[i] === 'number' ? sr[i] : 0), 0); },
+    COUNTIFS: (a) => multiCrit(a, 0).filter(Boolean).length,
+    AVERAGEIFS: (a) => { const ok = multiCrit(a, 1), sr = arr(a[0]); const v = sr.filter((x, i) => ok[i] && typeof x === 'number'); if (!v.length) throw ERR('#DIV/0!'); return v.reduce((s, x) => s + x, 0) / v.length; },
+    MAXIFS: (a) => { const ok = multiCrit(a, 1), sr = arr(a[0]); const v = sr.filter((x, i) => ok[i] && typeof x === 'number'); return v.length ? Math.max(...v) : 0; },
+    MINIFS: (a) => { const ok = multiCrit(a, 1), sr = arr(a[0]); const v = sr.filter((x, i) => ok[i] && typeof x === 'number'); return v.length ? Math.min(...v) : 0; },
+    INDEX: (a) => {
+      const tb = a[0]?.range; if (!tb) return a[0];
+      let r = a[1] == null ? 1 : num(a[1]), c = a[2] == null ? 1 : num(a[2]);
+      if (tb.length === 1 && a[2] == null) { c = r; r = 1; }
+      if (r < 1 || c < 1 || r > tb.length || c > (tb[0]?.length || 0)) throw ERR('#REF!');
+      return tb[r - 1][c - 1];
+    },
+    MATCH: (a) => {
+      const l = arr(a[1]), type = a[2] == null ? 1 : num(a[2]), key = a[0];
+      if (type === 0) { const t = typeof key === 'string' && /[*?]/.test(key) ? crit(key) : (v) => (typeof key === 'number' ? v === key : str(v).toLowerCase() === str(key).toLowerCase()); const i = l.findIndex((v) => t(v)); if (i < 0) throw ERR('#N/A'); return i + 1; }
+      let best = -1; for (let i = 0; i < l.length; i++) { const v = l[i]; if (v === '' || v == null) continue; if (type > 0 ? v <= key : v >= key) best = i; else break; }
+      if (best < 0) throw ERR('#N/A'); return best + 1;
+    },
+    XLOOKUP: (a) => {
+      const l = arr(a[1]), rv = a[2]?.range; const i = l.findIndex((v) => (typeof a[0] === 'number' ? v === a[0] : str(v).toLowerCase() === str(a[0]).toLowerCase()));
+      if (i < 0) { if (a[3] != null) return a[3]; throw ERR('#N/A'); }
+      if (!rv) return a[2];
+      return rv.length === l.length ? rv[i][0] : rv[0][i];
+    },
+    HLOOKUP: (a) => {
+      const tb = a[1]?.range; if (!tb) throw ERR('#VALUE!'); const ri = num(a[2]) - 1; const exact = a[3] != null && !num(a[3]);
+      if (ri < 0 || ri >= tb.length) throw ERR('#REF!');
+      const top = tb[0]; let j = -1;
+      if (exact) j = top.findIndex((v) => str(v).toLowerCase() === str(a[0]).toLowerCase());
+      else top.forEach((v, k) => { if (typeof v === 'number' && v <= num(a[0])) j = k; });
+      if (j < 0) throw ERR('#N/A'); return tb[ri][j];
+    },
+    CHOOSE: (a) => { const i = num(a[0]); if (i < 1 || i >= a.length) throw ERR('#VALUE!'); return a[i]; },
+    SWITCH: (a) => { for (let i = 1; i + 1 < a.length; i += 2) if (str(a[i]).toLowerCase() === str(a[0]).toLowerCase()) return a[i + 1]; if (a.length % 2 === 0) return a[a.length - 1]; throw ERR('#N/A'); },
+    SUBTOTAL: (a) => { const k = num(a[0]) % 100; const fn = { 1: 'AVERAGE', 2: 'COUNT', 3: 'COUNTA', 4: 'MAX', 5: 'MIN', 6: 'PRODUCT', 9: 'SUM' }[k]; if (!fn) throw ERR('#VALUE!'); return FN[fn](a.slice(1)); },
+    MEDIAN: (a) => { const n = numsOf(a).sort((x, y) => x - y); if (!n.length) throw ERR('#NUM!'); const h = n.length >> 1; return n.length % 2 ? n[h] : (n[h - 1] + n[h]) / 2; },
+    LARGE: (a) => { const n = numsOf([a[0]]).sort((x, y) => y - x); const k = num(a[1]); if (k < 1 || k > n.length) throw ERR('#NUM!'); return n[k - 1]; },
+    SMALL: (a) => { const n = numsOf([a[0]]).sort((x, y) => x - y); const k = num(a[1]); if (k < 1 || k > n.length) throw ERR('#NUM!'); return n[k - 1]; },
+    RANK: (a) => { const n = numsOf([a[1]]); const x = num(a[0]); const asc = a[2] != null && num(a[2]); if (!n.includes(x)) throw ERR('#N/A'); return n.filter((y) => (asc ? y < x : y > x)).length + 1; },
+    CEILING: (a) => { const x = num(a[0]), s = a[1] == null ? 1 : num(a[1]); return s ? Math.ceil(x / s - 1e-9) * s : 0; },
+    FLOOR: (a) => { const x = num(a[0]), s = a[1] == null ? 1 : num(a[1]); return s ? Math.floor(x / s + 1e-9) * s : 0; },
+    MROUND: (a) => { const x = num(a[0]), s = num(a[1]); return s ? Math.round(x / s) * s : 0; },
+    TRUNC: (a) => roundTo(num(a[0]), num(a[1] ?? 0), 'down'), SIGN: (a) => Math.sign(num(a[0])), PI: () => Math.PI,
+    EXP: (a) => Math.exp(num(a[0])), LN: (a) => Math.log(num(a[0])), LOG10: (a) => Math.log10(num(a[0])), LOG: (a) => Math.log(num(a[0])) / Math.log(a[1] == null ? 10 : num(a[1])),
+    VALUE: (a) => num(a[0]), N: (a) => (typeof a[0] === 'number' ? a[0] : typeof a[0] === 'boolean' ? +a[0] : 0),
+    ISBLANK: (a) => a[0] === '' || a[0] == null, ISNUMBER: (a) => typeof a[0] === 'number', ISTEXT: (a) => typeof a[0] === 'string' && a[0] !== '',
+    TEXT: (a) => fmtNum(num(a[0]), str(a[1])) ?? str(a[0]),
+    SUBSTITUTE: (a) => { const s0 = str(a[0]), f = str(a[1]), r = str(a[2]); if (!f) return s0; if (a[3] == null) return s0.split(f).join(r); let k = num(a[3]), i = -1; while (k-- > 0) { i = s0.indexOf(f, i + 1); if (i < 0) return s0; } return s0.slice(0, i) + r + s0.slice(i + f.length); },
+    FIND: (a) => { const i = str(a[1]).indexOf(str(a[0]), (a[2] == null ? 1 : num(a[2])) - 1); if (i < 0) throw ERR('#VALUE!'); return i + 1; },
+    SEARCH: (a) => { const i = str(a[1]).toLowerCase().indexOf(str(a[0]).toLowerCase(), (a[2] == null ? 1 : num(a[2])) - 1); if (i < 0) throw ERR('#VALUE!'); return i + 1; },
+    PROPER: (a) => str(a[0]).toLowerCase().replace(/(^|[^\p{L}])(\p{L})/gu, (x, b, c) => b + c.toUpperCase()),
+    REPT: (a) => str(a[0]).repeat(Math.max(0, Math.min(1000, num(a[1])))), EXACT: (a) => str(a[0]) === str(a[1]),
+    YEAR: (a) => dateParts(a[0]).getFullYear(), MONTH: (a) => dateParts(a[0]).getMonth() + 1, DAY: (a) => dateParts(a[0]).getDate(),
+    DATE: (a) => new Date(Date.UTC(num(a[0]), num(a[1]) - 1, num(a[2]))).toISOString().slice(0, 10),
+    ROWS: (a) => (a[0]?.range ? a[0].range.length : 1), COLUMNS: (a) => (a[0]?.range ? a[0].range[0].length : 1),
+    'CEILING.MATH': (a) => FN.CEILING(a), 'FLOOR.MATH': (a) => FN.FLOOR(a), 'RANK.EQ': (a) => FN.RANK(a),
     VLOOKUP: (a) => {
       const key = a[0]; const tb = a[1]?.range; if (!tb) throw ERR('#VALUE!'); const ci = num(a[2]) - 1; const approx = a[3] == null ? true : !!num(a[3]);
       if (ci < 0 || ci >= (tb[0]?.length || 0)) throw ERR('#REF!');
@@ -127,7 +218,14 @@
     },
   };
 
-  function makeCalc(sheets) {
+  function makeCalc(sheets, names = {}) {
+    const nameRefs = new Map();
+    const nameRef = (n) => {
+      if (nameRefs.has(n)) return nameRefs.get(n);
+      let r = null;
+      try { const tk = tokenize(String(names[n] || '').replace(/^=/, '')); if (tk.length === 1 && tk[0].t === 'ref') r = tk[0]; } catch { /* tên trỏ tới công thức phức tạp */ }
+      nameRefs.set(n, r); return r;
+    };
     const cache = new Map(); const busy = new Set(); const parsed = new Map();
     const sheetIdx = (name, cur) => { if (!name) return cur; const i = sheets.findIndex((s) => s.name.toLowerCase() === name.toLowerCase()); if (i < 0) throw ERR('#REF!'); return i; };
     const value = (si, r, c) => {
@@ -148,6 +246,9 @@
           if (v && v.range) v = v.range[0]?.[0] ?? '';
         } catch (e) { v = isErr(e) ? e : ERR(/^#/.test(e.message) ? e.message : '#ERROR!'); }
         busy.delete(key);
+        // hàm/cú pháp chưa hỗ trợ: dùng kết quả Excel đã tính sẵn trong file (khi ô chưa bị sửa)
+        const saved = sheets[si]?.cache?.[`${r},${c}`];
+        if (isErr(v) && ['#NAME?', '#ERROR!'].includes(v.err) && saved && saved[0] === raw) v = saved[1];
       } else {
         const s = String(raw); const n = Number(s);
         v = s.trim() !== '' && !Number.isNaN(n) && /^\s*-?[\d.]+(e[+-]?\d+)?\s*$/i.test(s) ? n : /^(true|false)$/i.test(s) ? /^true$/i.test(s) : s;
@@ -158,9 +259,11 @@
     };
     function ev(n, si) {
       if ('k' in n) return n.k;
+      if (n.name) { const r = nameRef(n.name); if (!r) throw ERR('#NAME?'); return ev({ ref: r }, si); }
       if (n.ref) {
         const s = sheetIdx(n.ref.sheet, si);
-        const { a, b } = n.ref;
+        let { a, b } = n.ref;
+        if (n.ref.whole) b = { r: Math.max(0, (sheets[s]?.rows || 1) - 1), c: b.c };
         if (!b) return value(s, a.r, a.c);
         const r0 = Math.min(a.r, b.r), r1 = Math.min(Math.max(a.r, b.r), r0 + 5000), c0 = Math.min(a.c, b.c), c1 = Math.min(Math.max(a.c, b.c), c0 + 200);
         const range = [];
@@ -168,8 +271,14 @@
         return { range };
       }
       if (n.fn) {
-        const f = FN[n.fn]; if (!f) throw ERR('#NAME?');
+        const f = FN[n.fn] || (['IFNA', 'ISERROR', 'ISNA', 'ISERR', 'IFS'].includes(n.fn) ? true : null); if (!f) throw ERR('#NAME?');
         if (n.fn === 'IF') { const c = ev(n.args[0], si); if (isErr(c)) throw c; return num(c && c.range ? c.range[0][0] : c) ? (n.args[1] ? ev(n.args[1], si) : true) : (n.args[2] ? ev(n.args[2], si) : false); }
+        const tryEv = (x) => { try { const v = ev(x, si); return v && v.range ? v.range[0]?.[0] ?? '' : v; } catch (e) { return isErr(e) ? e : ERR('#ERROR!'); } };
+        if (n.fn === 'IFNA') { const v = tryEv(n.args[0]); return isErr(v) && v.err === '#N/A' ? ev(n.args[1], si) : v; }
+        if (n.fn === 'ISERROR') return isErr(tryEv(n.args[0]));
+        if (n.fn === 'ISNA') { const v = tryEv(n.args[0]); return isErr(v) && v.err === '#N/A'; }
+        if (n.fn === 'ISERR') { const v = tryEv(n.args[0]); return isErr(v) && v.err !== '#N/A'; }
+        if (n.fn === 'IFS') { for (let i = 0; i + 1 < n.args.length; i += 2) { const c = ev(n.args[i], si); if (num(c && c.range ? c.range[0][0] : c)) return ev(n.args[i + 1], si); } throw ERR('#N/A'); }
         if (n.fn === 'IFERROR') { let v; try { v = ev(n.args[0], si); if (v && v.range) v = v.range[0][0]; } catch (e) { v = isErr(e) ? e : ERR('#ERROR!'); } return isErr(v) ? ev(n.args[1], si) : v; }
         return f(n.args.map((x) => ev(x, si)));
       }
@@ -194,8 +303,9 @@
     }
     return { value, reset: () => { cache.clear(); } };
   }
-  const show = (v) => {
+  const show = (v, f) => {
     if (isErr(v)) return v.err;
+    if (f) { const x = fmtNum(v, f); if (x != null) return x; }
     if (typeof v === 'boolean') return v ? 'TRUE' : 'FALSE';
     if (typeof v === 'number') {
       if (Number.isInteger(v)) return Math.abs(v) >= 1e4 ? v.toLocaleString('en-US') : String(v);
@@ -298,8 +408,8 @@
   // ================= Bảng tính =================
   function sheetUI(D, body) {
     const { ctx, m } = D; const { t, h, socket } = ctx;
-    const st = D.state; let si = 0;
-    const calc = makeCalc(st.sheets);
+    const st = D.state; let si = Math.max(0, st.sheets.findIndex((x) => !x.hidden));
+    const calc = makeCalc(st.sheets, st.names || {});
     let sel = { r: 0, c: 0 }, anchor = null, editing = null;
     const remote = new Map(); // id -> {name,color,si,k}
     const nameBox = h('input', { class: 'de-name', spellcheck: 'false', title: t('de.nameBox') });
@@ -351,13 +461,13 @@
       const raw = sh().cells[key(r, c)];
       if (raw == null || raw === '') { cell.textContent = ''; cell.className = ''; return; }
       const v = calc.value(si, r, c);
-      cell.textContent = show(v);
+      cell.textContent = show(v, sh().fmt?.[key(r, c)]);
       cell.className = `${typeof v === 'number' ? 'n' : ''}${isErr(v) ? ' err' : ''}${String(raw).startsWith('=') ? ' f' : ''}`;
     }
     function repaintAll() { calc.reset(); for (const cell of tbody.querySelectorAll('td')) { const [r, c] = cell.dataset.k.split(',').map(Number); paint(cell, r, c); } }
     grid.addEventListener('scroll', () => { if (grid.scrollTop + grid.clientHeight > grid.scrollHeight - 400 && shown < nRows) more(); hideEditorIfOff(); });
     function renderTabs() {
-      tabs.replaceChildren(...st.sheets.map((s, i) => h('button', { class: `de-tab${i === si ? ' on' : ''}`, onclick: () => { commit(); si = i; sel = { r: 0, c: 0 }; anchor = null; build(); } }, s.name)),
+      tabs.replaceChildren(...st.sheets.map((s, i) => (s.hidden ? '' : h('button', { class: `de-tab${i === si ? ' on' : ''}`, onclick: () => { commit(); si = i; sel = { r: 0, c: 0 }; anchor = null; build(); } }, s.name))),
         D.canEdit ? h('button', { class: 'de-tab add', title: t('de.addSheet'), onclick: () => { const n = prompt(t('de.sheetName'), `Sheet${st.sheets.length + 1}`); if (n) socket.emit('doc-sheet', { msgId: m.id, name: n }); } }, '+') : '');
     }
     const range = () => { const a = anchor || sel; return { r0: Math.min(a.r, sel.r), r1: Math.max(a.r, sel.r), c0: Math.min(a.c, sel.c), c1: Math.max(a.c, sel.c) }; };

@@ -1101,7 +1101,14 @@ async function docGet(key, m) {
   if (d?.loading) return d.loading;
   d = { state: null }; docs.set(key, d);
   d.loading = (async () => {
-    try { if (fs.existsSync(docFile(key))) { d.state = JSON.parse(fs.readFileSync(docFile(key), 'utf8')); return d.state; } } catch {}
+    try {
+      if (fs.existsSync(docFile(key))) {
+        const saved = JSON.parse(fs.readFileSync(docFile(key), 'utf8'));
+        // bản lưu từ trước khi có kết quả tính sẵn / tên vùng: nếu chưa ai sửa thì đọc lại file gốc
+        const untouched = saved.kind === 'sheet' && !saved.names && saved.sheets.every((x) => !Object.keys(x.dirty || {}).length);
+        if (!untouched) { d.state = saved; return d.state; }
+      }
+    } catch {}
     const src = path.join(UPLOAD_DIR, path.basename(m.file.url));
     if (!fs.existsSync(src)) throw Object.assign(new Error('gone'), { code: 'gone' });
     d.state = await docedit.load(src, m.file);

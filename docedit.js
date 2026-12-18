@@ -41,9 +41,11 @@ async function loadSheet(file, kind) {
   const wb = new (X().Workbook)();
   if (kind === 'csv') await wb.csv.readFile(file); else await wb.xlsx.readFile(file);
   const sheets = [];
+  // tên đặt cho ô/vùng (Name Manager) để công thức như =SoLon*GiaQua tính được
+  const names = {};
+  for (const d of wb.definedNames?.model || []) if (d?.name && d.ranges?.[0] && !/^_xlnm\./i.test(d.name)) names[d.name.toUpperCase()] = d.ranges[0];
   wb.eachSheet((ws) => {
-    if (ws.state && ws.state !== 'visible') return;
-    const cells = {};
+    const cells = {}, cache = {}, fmt = {};
     let rows = 0, cols = 0;
     ws.eachRow({ includeEmpty: false }, (row, r) => {
       if (r > MAX_ROWS) return;
@@ -52,7 +54,15 @@ async function loadSheet(file, kind) {
         if (cell.isMerged && cell.master !== cell) return;
         const raw = cellRaw(cell);
         if (raw === '' || raw == null) return;
-        cells[`${r - 1},${c - 1}`] = raw;
+        const k = `${r - 1},${c - 1}`;
+        cells[k] = raw;
+        // kết quả Excel đã tính sẵn: dùng khi trình duyệt chưa tính được hàm đó
+        if (typeof raw === 'string' && raw.startsWith('=')) {
+          const res = cell.value?.result;
+          if (res != null && !(typeof res === 'object' && !(res instanceof Date))) cache[k] = [raw, res instanceof Date ? res.toISOString().slice(0, 10) : res];
+        }
+        const nf = cell.numFmt;
+        if (nf && nf !== 'General' && /[0#%]/.test(nf)) fmt[k] = String(nf).slice(0, 40);
         rows = Math.max(rows, r); cols = Math.max(cols, c);
       });
     });
@@ -60,10 +70,10 @@ async function loadSheet(file, kind) {
     for (let c = 1; c <= Math.max(cols, 1); c++) { const w = ws.getColumn(c).width; widths.push(w ? Math.round(Math.min(60, Math.max(4, w)) * 7.5) : 0); }
     const merges = Object.keys(ws._merges || {}).map((k) => ws._merges[k].model).filter(Boolean)
       .map((m) => ({ r: m.top - 1, c: m.left - 1, rs: m.bottom - m.top + 1, cs: m.right - m.left + 1 }));
-    sheets.push({ name: ws.name, cells, rows, cols, widths, merges, dirty: {} });
+    sheets.push({ name: ws.name, cells, cache, fmt, rows, cols, widths, merges, dirty: {}, hidden: !!(ws.state && ws.state !== 'visible') });
   });
   if (!sheets.length) sheets.push({ name: 'Sheet1', cells: {}, rows: 0, cols: 0, widths: [], merges: [], dirty: {} });
-  return { kind: 'sheet', sheets };
+  return { kind: 'sheet', sheets, names };
 }
 const typed = (raw) => {
   if (raw === '' || raw == null) return null;
