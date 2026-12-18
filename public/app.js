@@ -917,7 +917,8 @@
   const QUICK = ['👍', '❤️', '😂', '🎉'];
   const translating = new Set();
   const convOf = (m) => (m.dm ? m.dm.find((x) => x !== S.me?.uid) || m.dm[0] : 'group');
-  const displayText = (m) => (!m.text ? '' : m.lang === S.lang ? m.text : m.translations?.[S.lang]);
+  const srcOf = (m) => m.src || m.lang; // tiếng thật của tin nhắn (có thể khác ngôn ngữ người gửi đã chọn)
+  const displayText = (m) => (!m.text ? '' : srcOf(m) === S.lang ? m.text : m.translations?.[S.lang]);
   const isMine = (m) => !!S.me && (m.uid ? m.uid === S.me.uid : m.from === S.me.id);
   const isMention = (m) => !!S.me && !isMine(m) && !m.deleted && ((m.mentions || []).includes(S.me.uid) || (m.mentions || []).includes('*')
     || (!m.mentions?.length && m.text && m.text.toLowerCase().includes('@' + S.me.name.toLowerCase())));
@@ -1077,7 +1078,7 @@
       const cap = h('div', { class: 'txt' });
       if (tx != null) {
         cap.append(rich(tx));
-        if (m.lang !== S.lang) cap.append(h('span', { class: `orig${m.draft?.[S.lang] ? ' draft' : ''}` }, m.text));
+        if (srcOf(m) !== S.lang) cap.append(h('span', { class: `orig${m.draft?.[S.lang] ? ' draft' : ''}` }, m.text));
       } else {
         cap.append(rich(m.text), h('span', { class: 'orig pending' }, t('chat.translating')));
         if (!m.pending) requestTranslation(m);
@@ -1086,7 +1087,7 @@
     }
     if (m.failed) b.append(h('div', { class: 'fail' }, t('chat.sendFailed')));
     const slot = $('.lgslot', el);
-    slot.replaceChildren(m.lang !== S.lang && m.text ? h('span', { class: 'lg' }, `${m.lang} → ${S.lang}`) : '');
+    slot.replaceChildren(srcOf(m) !== S.lang && m.text ? h('span', { class: 'lg' }, `${srcOf(m)} → ${S.lang}`) : '');
     if (m.pending && !m.progress) slot.append(h('span', { class: 'sending-tag' }, '•••'));
     if (S.room?.pins.includes(m.id)) slot.append(h('span', { class: 'pinned-tag' }, `📌 ${t('chat.pinned')}`));
   }
@@ -1112,7 +1113,7 @@
     setTimeout(() => {
       if (m.translations?.[S.lang]) return;
       const lang = S.lang;
-      socket.emit('translate', { text: m.text, from: m.lang, to: lang }, (res) => {
+      socket.emit('translate', { text: m.text, from: srcOf(m), to: lang }, (res) => {
         translating.delete(key);
         if (res?.text) { m.translations[lang] = res.text; if (lang === S.lang) { refreshMsg(m); renderPins(); } }
         else { const p = $(`#m-${CSS.escape(m.id)} .pending`); if (p) p.textContent = t('chat.translateFailed'); }
@@ -1225,6 +1226,11 @@
     if (el) { el.id = `m-${m.id}`; el.dataset.id = m.id; refreshMsg(m); renderReacts(m); }
     if (m.type === 'file') renderFiles();
   }
+  socket.on('chat-src', ({ id, src }) => {
+    const m = S.msgs.get(id); if (!m) return;
+    m.src = src;
+    const near = isNearBottom(); refreshMsg(m); if (near) scrollMsgs();
+  });
   socket.on('chat-translation', ({ id, lang, text, error, draft }) => {
     const m = S.msgs.get(id); if (!m || error) return;
     m.translations[lang] = text;

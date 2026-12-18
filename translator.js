@@ -232,4 +232,41 @@ async function translateDict(dict, to) {
   return out;
 }
 
-module.exports = { translate, translateDict, providers, reloadKeys, LANG_NAMES };
+// ---------- Nhận ra tiếng thật của câu chữ ----------
+// Người dùng có thể chọn tiếng Việt nhưng gõ tiếng Anh (hoặc ngược lại). Nếu cứ tin ngôn ngữ đã chọn,
+// người cùng ngôn ngữ đó sẽ không được dịch. Hàm này đoán tiếng thật; chỉ hỏi Google khi chữ Latin còn mơ hồ.
+const VI_RE = /[ăâđêôơưạảấầẩẫậắằẳẵặẹẻẽếềểễệỉịọỏốồổỗộớờởỡợụủứừửữựỳỵỷỹ]/i;
+const SCRIPTS = [[/[\u3040-\u30ff]/, 'ja'], [/[\uac00-\ud7af]/, 'ko'], [/[\u0e00-\u0e7f]/, 'th'], [/[\u0e80-\u0eff]/, 'lo'],
+  [/[\u1780-\u17ff]/, 'km'], [/[\u0600-\u06ff]/, 'ar'], [/[\u0900-\u097f]/, 'hi'], [/[\u0400-\u04ff]/, 'ru'], [/[\u4e00-\u9fff]/, 'zh']];
+const NON_LATIN = new Set(['zh', 'ja', 'ko', 'th', 'lo', 'km', 'ar', 'hi', 'ru']);
+const detCache = new Map();
+async function detectLang(text, declared) {
+  const s = String(text || '').replace(/https?:\/\/\S+/g, ' ').replace(/@\S+/g, ' ').trim();
+  const letters = (s.match(/\p{L}/gu) || []).length;
+  if (letters < 2) return declared;
+  for (const [re, l] of SCRIPTS) {
+    const n = (s.match(new RegExp(re.source, 'g')) || []).length;
+    if (n >= Math.max(2, letters * 0.3)) return l === 'zh' && declared === 'ja' ? 'ja' : l;
+  }
+  if (VI_RE.test(s)) return 'vi';
+  const words = s.split(/\s+/).filter((w) => /\p{L}/u.test(w)).length;
+  // chữ Latin không dấu tiếng Việt: chỉ nghi ngờ khi người gửi chọn tiếng Việt hoặc một ngôn ngữ không dùng chữ Latin
+  if (!(declared === 'vi' || NON_LATIN.has(declared)) || words < 2) return declared;
+  const key = `${declared}|${s.slice(0, 300)}`;
+  if (detCache.has(key)) return detCache.get(key);
+  let out = declared;
+  try {
+    const url = new URL('https://translate.googleapis.com/translate_a/single');
+    for (const [k, v] of Object.entries({ client: 'gtx', sl: 'auto', tl: declared === 'en' ? 'vi' : 'en', dt: 't', q: s.slice(0, 300) })) url.searchParams.set(k, v);
+    const res = await fetch(url, { signal: AbortSignal.timeout(2500) });
+    if (res.ok) {
+      const data = await res.json();
+      const g = String(data[2] || '').toLowerCase().split('-')[0];
+      if (LANG_NAMES[g]) out = g;
+    }
+  } catch { /* không đoán được thì giữ ngôn ngữ người gửi đã chọn */ }
+  detCache.set(key, out); if (detCache.size > 2000) detCache.delete(detCache.keys().next().value);
+  return out;
+}
+
+module.exports = { translate, translateDict, detectLang, providers, reloadKeys, LANG_NAMES };

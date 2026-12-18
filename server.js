@@ -18,7 +18,7 @@ const http = require('http');
 const express = require('express');
 const multer = require('multer');
 const { Server } = require('socket.io');
-const { translate, translateDict, providers, reloadKeys, LANG_NAMES } = require('./translator');
+const { translate, translateDict, detectLang, providers, reloadKeys, LANG_NAMES } = require('./translator');
 const tts = require('./tts');
 const minutes = require('./minutes');
 const db = require('./db');
@@ -1503,21 +1503,29 @@ io.on('connection', (socket) => {
     if (room.messages.length > 1000) room.messages.shift();
     emitFor(roomId, m, 'chat', m);
     ack?.({ ok: true, id: m.id });
-    if (m.text.trim()) translateMsg(m);
+    if (m.text.trim()) {
+      detectLang(m.text, m.lang).then((src) => {
+        if (src !== m.lang && !m.deleted) { m.src = src; emitFor(roomId, m, 'chat-src', { id: m.id, src }); }
+        translateMsg(m);
+      });
+    }
     saveRoom(room);
   });
   // Dịch nhanh trước (hiện ngay), rồi thay bằng bản dịch chất lượng cao khi có
   function translateMsg(m) {
     const ctx = ctxFor(room);
     const twoStep = providers.fast !== providers.quality;
-    for (const to of targetLangs(roomId, m.lang, m.dm)) {
+    const src = m.src || m.lang;
+    const langs = new Set(targetLangs(roomId, src, m.dm));
+    if (src !== m.lang) langs.add(m.lang); // người gửi cũng có bản dịch sang ngôn ngữ của mình
+    for (const to of langs) {
       let qDone = false;
       if (twoStep) {
-        translate(m.text, m.lang, to, { mode: 'fast', context: ctx })
+        translate(m.text, src, to, { mode: 'fast', context: ctx })
           .then((tr) => { if (qDone) return; m.translations[to] = tr; emitFor(roomId, m, 'chat-translation', { id: m.id, lang: to, text: tr, draft: true }); })
           .catch(() => {});
       }
-      translate(m.text, m.lang, to, { mode: 'quality', context: ctx })
+      translate(m.text, src, to, { mode: 'quality', context: ctx })
         .then((tr) => { qDone = true; m.translations[to] = tr; saveRoom(room); emitFor(roomId, m, 'chat-translation', { id: m.id, lang: to, text: tr }); })
         .catch(() => { if (!m.translations[to]) emitFor(roomId, m, 'chat-translation', { id: m.id, lang: to, error: true }); });
     }
