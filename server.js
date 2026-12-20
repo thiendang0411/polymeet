@@ -946,6 +946,7 @@ app.get('/api/admin/history/:id/txt', localOnly, async (req, res) => {
 });
 
 // Three.js cho cảnh 3D
+app.use('/vendor/selfie', express.static(path.join(__dirname, 'node_modules', '@mediapipe', 'selfie_segmentation'), { maxAge: '7d' })); // tách người khỏi nền, chạy trong trình duyệt
 app.use('/vendor/three', express.static(path.join(__dirname, 'node_modules', 'three', 'build'), { maxAge: '7d' }));
 app.use('/vendor/three-addons', express.static(path.join(__dirname, 'node_modules', 'three', 'examples', 'jsm'), { maxAge: '7d' }));
 // ---------- Trang giới thiệu (/) và ứng dụng (/app) ----------
@@ -1938,11 +1939,18 @@ io.on('connection', (socket) => {
     return m && !m.deleted && m.type === 'file' && isAnnFile(m.file) && canSee(m, me) ? m : null;
   };
   const annRoom = (msgId) => `ann:${roomId}:${msgId}`;
+  // đang họp mà mở file chung: mời những người trong cuộc gọi chưa mở vào xem cùng (mỗi file tối đa một lần mỗi phút)
+  const tellOpen = (m, sioRoom) => {
+    const r = rt(roomId), live = r.users.get(me.id); if (!live?.inCall || m.dm) return;
+    r.fileTold ||= new Map(); if (Date.now() - (r.fileTold.get(m.id) || 0) < 60e3) return; r.fileTold.set(m.id, Date.now());
+    const inside = io.sockets.adapter.rooms.get(sioRoom) || new Set();
+    for (const u of r.users.values()) if (u.inCall && u.id !== me.id && !inside.has(u.id)) io.to(u.id).emit('file-open', { msgId: m.id, name: me.name, file: m.file.name });
+  };
   const viewers = (msgId) => [...(io.sockets.adapter.rooms.get(annRoom(msgId)) || [])].map((sid) => rt(roomId).users.get(sid)).filter(Boolean).map((u) => ({ id: u.id, name: u.name, color: u.color }));
   socket.on('ann-open', ({ msgId } = {}, ack) => {
     const m = annMsg(msgId); if (!m) return ack?.({ error: 'notfound' });
     socket.join(annRoom(msgId)); annOpen.add(msgId);
-    ack?.({ shapes: room.annotations[msgId] || [] });
+    ack?.({ shapes: room.annotations[msgId] || [] }); tellOpen(m, annRoom(msgId));
     io.to(annRoom(msgId)).emit('ann-viewers', { msgId, viewers: viewers(msgId) });
     // dịch bù: góp ý viết trước khi người này vào phòng chưa có bản ngôn ngữ của họ
     const to = me.lang;
@@ -2203,7 +2211,7 @@ io.on('connection', (socket) => {
       const st = await docGet(docKey(msgId), m);
       socket.join(docRoom(msgId)); docJoined.add(msgId);
       ack?.({ state: pub(st), canEdit: docCanEdit(m), canPost: isMod(me) || m.uid === me.uid });
-      io.to(docRoom(msgId)).emit('doc-viewers', { msgId, viewers: docViewers(msgId) });
+      io.to(docRoom(msgId)).emit('doc-viewers', { msgId, viewers: docViewers(msgId) }); tellOpen(m, docRoom(msgId));
     } catch (e) { console.log(`Mở file sửa lỗi: ${String(e.message).slice(0, 200)}`); ack?.({ error: e.code || 'fail' }); }
   });
   socket.on('doc-close', ({ msgId } = {}) => {

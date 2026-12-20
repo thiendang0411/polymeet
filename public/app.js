@@ -74,6 +74,7 @@
     penLaser: '<circle cx="12" cy="12" r="3" fill="currentColor"/><path d="M12 3v3M12 18v3M3 12h3M18 12h3M5.6 5.6l2.1 2.1M16.300 16.300l2.1 2.1M18.4 5.600l-2.1 2.1M7.700 16.300l-2.1 2.1"/>',
     penUndo: '<path d="M8 5 4 9l4 4M4 9h10a6 6 0 0 1 0 12h-3"/>',
     back: '<path d="M19 12H5M11 6l-6 6 6 6"/>',
+    backdrop: '<rect x="3" y="3" width="18" height="18" rx="3"/><circle cx="12" cy="10" r="3"/><path d="M6.5 21c.4-3.600 2.500-5.500 5.500-5.500s5.100 1.900 5.500 5.500"/>',
     minus: '<path d="M5 12h14"/>',
     folder: '<path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/>',
     edit: '<path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z"/>',
@@ -128,7 +129,7 @@
 
   const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
   // ================= state =================
-  const PREFS_DEFAULT = { tts: true, listen: 'speaker', myVoice: '', origVol: 20, rate: 115, showOrig: true, subSize: 'm', v2: true };
+  const PREFS_DEFAULT = { tts: true, listen: 'speaker', myVoice: '', origVol: 20, rate: 115, showOrig: true, subSize: 'm', v2: true, cam: { bg: 'none', smooth: 0, bright: 0, warm: 0, id: '' } };
   const savedPrefs = JSON.parse(localStorage.getItem('pm_prefs') || '{}');
   if (!savedPrefs.v2) { // bản cũ: giọng "tự động" xen kẽ nam/nữ, tốc độ 1.0 -> giọng theo người nói, đọc nhanh hơn
     savedPrefs.listen = savedPrefs.voice && savedPrefs.voice !== 'auto' ? savedPrefs.voice : 'speaker';
@@ -1531,7 +1532,7 @@
   const colW = (sel) => { const el = $(sel); return el && el.offsetParent ? el.getBoundingClientRect().width : 0; };
   makeGrip($('#chatGrip'), 'chat-w', 260, () => Math.max(260, innerWidth - 470 - colW('#dmCol')));
   makeGrip($('#dmGrip'), 'side-w', 240, () => Math.max(240, innerWidth - 470 - colW('#app > .chat')));
-  $('#chatGrip').title = $('#dmGrip').title = t('chat.resize');
+
 
   // ================= composer: gửi lạc quan, caption cho file, @tag =================
   const input = $('#chatInput');
@@ -1844,6 +1845,10 @@
     docQueue.length = 0;
     window.PMDoc.open(docCtx, m);
   }
+  socket.on('file-open', ({ msgId, name, file }) => {
+    const m = S.msgs.get(msgId); if (!S.inCall || !m || window.PMAnn?.current() === msgId || window.PMDoc?.current()?.m.id === msgId) return;
+    toast(t('call.fileOpen', { name, file }), { ms: 12000, actions: [[t('ann.follow'), () => (window.PMDoc?.isOffice(m.file) ? openDoc(m) : openAnnotator(m)), 'accent']] });
+  });
   socket.on('doc-viewers', (p) => window.PMDoc?.event('viewers', p.msgId, p));
   socket.on('doc-cells', (p) => window.PMDoc?.event('cells', p.msgId, p));
   socket.on('doc-sheet', (p) => window.PMDoc?.event('sheet', p.msgId, p));
@@ -1922,6 +1927,7 @@
   $('#cMore').onclick = (e) => {
     openMenu([
       [icon('screen'), t(S.screenOn ? 'call.stopPresent' : 'call.present'), () => setScreen(!S.screenOn)],
+      [icon('backdrop'), t('cam.fx'), openCamSetup],
       [icon('captions'), t(S.sttOn ? 'toast.sttOff' : 'toast.sttOn'), () => $('#cStt').click()],
       [icon('smile'), t('call.react'), () => openMenu(['👍', '👏', '❤️', '😂', '😮', '🎉'].map((x) => [x, x, () => socket.emit('emoji', x)]), e.currentTarget)],
       [icon('panel'), t('tab.notes'), () => openPanel('notes')],
@@ -1938,7 +1944,7 @@
       S.micTrack.enabled = S.micOn;
     } catch { S.micTrack = null; S.micOn = false; toast(t('err.noMicCall'), { ms: 4500 }); }
     if (!SR) toast(t('err.noStt'), { ms: 6000 });
-    S.inCall = true;
+    S.inCall = true; document.body.classList.add('calling'); setTimeout(() => dispatchEvent(new Event('resize')), 60);
     const app = $('#app');
     app.classList.add('in-call'); app.classList.add('no-panel');
     $('#stage').classList.remove('hidden');
@@ -1954,11 +1960,11 @@
   function teardownCall(notify) {
     stopStt(); stopSpeech(); screenPen?.detach();
     for (const id of [...S.peers.keys()]) closePeer(id);
-    [S.micTrack, S.camTrack, S.screenTrack].forEach((tr) => tr?.stop());
+    [S.micTrack, S.screenTrack].forEach((tr) => tr?.stop()); camStop();
     Object.assign(S, { micTrack: null, camTrack: null, screenTrack: null, micOn: false, camOn: false, screenOn: false, handOn: false, inCall: false, spotlight: null });
     meters.clear();
     $('#grid').innerHTML = ''; $('#subtitles').innerHTML = '';
-    $('#app').classList.remove('in-call', 'chat-off', 'chat-open');
+    $('#app').classList.remove('in-call', 'chat-off', 'chat-open'); document.body.classList.remove('calling'); dispatchEvent(new Event('resize'));
     closeSide();
     $('#stage').classList.add('hidden');
     $('#presentBanner').classList.add('hidden');
@@ -2148,13 +2154,104 @@
   }
   async function setCam(on) {
     if (on) {
-      try { S.camTrack = (await navigator.mediaDevices.getUserMedia({ video: { width: { ideal: 1280 }, height: { ideal: 720 }, facingMode: 'user' } })).getVideoTracks()[0]; }
-      catch { return toast(t('err.noCam')); }
-    } else { S.camTrack?.stop(); S.camTrack = null; }
+      if (!camSeen && window.PMCam?.supported()) return openCamSetup(); // lần đầu: xem trước rồi mới bật cho mọi người thấy
+      if (!await camStart()) return;
+      if (!S.inCall) return camStop();
+    } else camStop();
     S.camOn = on;
     if (!S.screenOn) forEachPeer(applyLocalTracks);
     refreshLocalVideo(); socket.emit('update-me', { cam: on }); refreshControls();
   }
+  // ---------- camera: hình gốc -> phông nền, làm đẹp -> hình gửi đi ----------
+  let camSeen = false, camFx = null, camGen = 0;
+  const camOpts = () => ({ ...S.prefs.cam, custom: localStorage.getItem('pm_cam_bg') || '' });
+  async function camStart() {
+    if (S.camRaw?.readyState === 'live') return true;
+    const id = S.prefs.cam.id, size = { width: { ideal: 1280 }, height: { ideal: 720 } };
+    const ask = (v) => navigator.mediaDevices.getUserMedia({ video: v });
+    let st; try { st = await ask(id ? { ...size, deviceId: { exact: id } } : { ...size, facingMode: 'user' }); }
+    catch { try { st = await ask(true); } catch { toast(t('err.noCam')); return false; } } // camera đã chọn không còn cắm: dùng camera khác
+    S.camRaw = S.camTrack = st.getVideoTracks()[0];
+    S.camRaw.onended = () => { if (S.camOn) setCam(false); else camStop(); };
+    await camApply(); return true;
+  }
+  function camStop() { camGen++; camFx?.stop(); camFx = null; if (S.camRaw) S.camRaw.onended = null; S.camRaw?.stop(); S.camTrack = S.camRaw = null; }
+  function camOut(tr) { S.camTrack = tr; if (S.camOn && !S.screenOn) forEachPeer(applyLocalTracks); if (S.camOn) refreshLocalVideo(); S.onCamOut?.(); }
+  async function camApply() {
+    const o = camOpts(), gen = ++camGen;
+    if (!S.camRaw) return;
+    if (!window.PMCam?.needs(o) || !PMCam.supported()) { const old = camFx; camFx = null; camOut(S.camRaw); old?.stop(); return; }
+    try {
+      if (camFx && !camFx.dead) return await camFx.set(o);
+      const fx = camFx = PMCam.create({ maxSide: isMobile() ? 960 : 1280, onFail: () => { if (camFx === fx) camFailed(); } });
+      const tr = await fx.start(S.camRaw, o);
+      if (camFx !== fx || fx.dead) return fx.stop();
+      camOut(tr); if (gen !== camGen) await fx.set(camOpts());
+    } catch (e) { console.warn('cam', e); if (gen === camGen || !camFx) camFailed(); }
+  }
+  // hiệu ứng hỏng giữa chừng: nếu đang dùng phông nền thì tắt camera, không tự phát hình phòng thật cho mọi người
+  function camFailed() {
+    const hid = S.prefs.cam.bg !== 'none', fx = camFx; camFx = null; fx?.stop();
+    Object.assign(S.prefs.cam, { bg: 'none', smooth: 0, bright: 0, warm: 0 }); savePrefs(); toast(t('cam.fail'), { ms: 8000 });
+    if (hid && S.camOn) return setCam(false);
+    if (S.camRaw) camOut(S.camRaw); S.onCamFail?.();
+  }
+  async function openCamSetup() {
+    if (!S.inCall) return;
+    const was = S.camOn; let commit = false;
+    const view = h('video', { autoplay: '', playsinline: '', muted: '' }); view.muted = true;
+    const wait = h('div', { class: 'cam-wait' }, t('cam.loading'));
+    const pic = h('div', { class: 'cam-view' }, view, wait);
+    const c = S.prefs.cam, busy = (on) => wait.classList.toggle('hidden', !on);
+    const run = async () => { savePrefs(); busy(true); await camApply(); busy(false); };
+    const grid = h('div', { class: 'cam-bgs', role: 'radiogroup', 'aria-label': t('cam.bg') });
+    const file = h('input', { type: 'file', accept: 'image/*', hidden: '' });
+    const paint = () => grid.replaceChildren(...[['none', 'cam.none'], ['blur1', 'cam.blur1'], ['blur2', 'cam.blur2'], ...PMCam.BGS.map((b) => [b, `cam.${b}`]), ['custom', 'cam.upload']].map(([k, label]) => {
+      const own = k === 'custom' && localStorage.getItem('pm_cam_bg');
+      const src = PMCam.BGS.includes(k) ? `/bg/${k}-t.jpg` : own;
+      return h('button', { type: 'button', role: 'radio', 'aria-checked': String(c.bg === k), class: `cam-bg ${k}${c.bg === k ? ' on' : ''}`, onclick: () => { if (k === 'custom' && (!own || c.bg === k)) return file.click(); c.bg = k; paint(); run(); } },
+        h('span', { class: 'th', html: src ? `<img alt="" src="${src}">` : icon(k === 'none' ? 'videoOff' : k === 'custom' ? 'plus' : 'backdrop') }), h('em', {}, t(label)));
+    }));
+    file.onchange = async () => {
+      const f = file.files[0]; file.value = ''; if (!f) return;
+      try {
+        const i = await createImageBitmap(f), k = Math.min(1, 1280 / Math.max(i.width, i.height)), cv = h('canvas', { width: Math.round(i.width * k), height: Math.round(i.height * k) });
+        cv.getContext('2d').drawImage(i, 0, 0, cv.width, cv.height); localStorage.setItem('pm_cam_bg', cv.toDataURL('image/jpeg', 0.82));
+        c.bg = 'none'; await camFx?.set(camOpts()); c.bg = 'custom'; paint(); run();
+      } catch { toast(t('toast.uploadFail')); }
+    };
+    const sliders = [['smooth', 'cam.smooth'], ['bright', 'cam.bright'], ['warm', 'cam.warm']].map(([k, label]) => {
+      const r = h('input', { type: 'range', min: 0, max: 100, step: 5, value: c[k] || 0, 'aria-label': t(label) });
+      r.oninput = () => { c[k] = +r.value; savePrefs(); camFx && !camFx.dead && PMCam.needs(c) ? camFx.set(camOpts()).catch(() => {}) : run(); };
+      return [k, r, h('label', { class: 'cam-sl' }, h('span', {}, t(label)), r)];
+    });
+    const quick = (v) => () => { sliders.forEach(([k, r]) => { c[k] = v[k]; r.value = v[k]; }); run(); };
+    const dev = h('select', { class: 'field sm', 'aria-label': 'Camera' }), devRow = h('label', { class: 'cam-sl hidden' }, h('span', {}, 'Camera'), dev);
+    dev.onchange = async () => { c.id = dev.value; savePrefs(); busy(true); const on = S.camOn; camStop(); if (await camStart() && on) { if (!S.screenOn) forEachPeer(applyLocalTracks); refreshLocalVideo(); } busy(false); };
+    const go = h('button', { type: 'button', class: 'btn accent lg block', onclick: () => { commit = true; closeSheet(); } }, t(was ? 'cam.done' : 'cam.turnOn'));
+    paint();
+    S.onCamFail = () => { paint(); sliders.forEach(([k, r]) => { r.value = c[k] || 0; }); };
+    S.onCamOut = () => { const tr = S.camTrack; if (tr && view.srcObject?.getVideoTracks()[0] !== tr) view.srcObject = new MediaStream([tr]); };
+    S.onSheetClose = async () => {
+      S.onCamOut = S.onCamFail = null; view.srcObject = null; $('#sheet').classList.remove('cam');
+      if (S.camOn) return;
+      if (!commit || !S.inCall || !S.camRaw) return camStop();
+      camSeen = true; setCam(true);
+    };
+    openSheet(t('cam.title'), h('div', { class: 'cam-set' },
+      h('div', { class: 'cam-left' }, pic, h('p', { class: 'hint' }, t('cam.private')), go),
+      h('div', { class: 'cam-right' }, devRow, h('b', {}, t('cam.bg')), grid, file,
+        h('div', { class: 'cam-h' }, h('b', {}, t('cam.beauty')), h('button', { type: 'button', class: 'btn sm', onclick: quick({ smooth: 45, bright: 40, warm: 20 }) }, t('cam.quick')), h('button', { type: 'button', class: 'btn sm', onclick: quick({ smooth: 0, bright: 0, warm: 0 }) }, t('cam.off'))),
+        ...sliders.map((x) => x[2]))));
+    $('#sheet').classList.add('cam');
+    if (!await camStart()) return closeSheet();
+    if ($('#sheet').classList.contains('hidden')) { if (!S.camOn) camStop(); return; } // đã đóng trong lúc chờ xin quyền
+    S.onCamOut?.(); busy(false);
+    const cams = (await navigator.mediaDevices.enumerateDevices().catch(() => [])).filter((d) => d.kind === 'videoinput' && d.deviceId);
+    if (cams.length > 1) { const cur = S.camRaw?.getSettings().deviceId; dev.replaceChildren(...cams.map((d, i) => h('option', { value: d.deviceId, ...(d.deviceId === cur ? { selected: '' } : {}) }, d.label || `Camera ${i + 1}`))); devRow.classList.remove('hidden'); }
+  }
+  window.pmCamStats = () => camFx?.stats || null;
+  $('#cFx').onclick = openCamSetup; $('#cFx').classList.toggle('hidden', !window.PMCam?.supported());
   async function setScreen(on, ready) {
     if (on) {
       if (!navigator.mediaDevices.getDisplayMedia) return toast(t('err.noScreen'));

@@ -15,7 +15,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;500;600;700&display=swap" rel="stylesheet" />
   <link rel="stylesheet" href="/style.css?v=25" />
-  <link rel="stylesheet" href="/skin.css?v=8" />
+  <link rel="stylesheet" href="/skin.css?v=9" />
   <script type="importmap">{"imports":{"three":"/vendor/three/three.module.js","three/addons/":"/vendor/three-addons/"}}</script>
 </head>
 <body>
@@ -186,6 +186,7 @@
       <div class="call-ctrls">
         <button id="cMic" class="cbtn" data-tt="call.mic" data-i="mic"></button>
         <button id="cCam" class="cbtn" data-tt="call.cam" data-i="video"></button>
+        <button id="cFx" class="cbtn hide-xs" data-tt="cam.fx" data-i="backdrop"></button>
         <button id="cScreen" class="cbtn hide-xs" data-tt="call.present" data-i="screen"></button>
         <button id="cStt" class="cbtn hide-xs" data-tt="call.stt" data-i="captions"></button>
         <button id="cTts" class="cbtn" data-tt="call.tts" data-i="speaker"></button>
@@ -204,7 +205,7 @@
     </section>
 
     <main class="chat glass">
-      <div class="col-grip" id="chatGrip"></div>
+      <div class="col-grip" id="chatGrip" data-tt="chat.resize"></div>
       <header class="chat-head">
         <button id="btnMenu" class="icon-btn only-mobile" data-i="menu"></button>
         <div class="chat-title">
@@ -248,7 +249,7 @@
 
     <!-- Nhắn riêng khi đang họp: cột riêng bên phải khung chat chung -->
     <aside id="dmCol" class="dm-col glass hidden">
-      <div class="col-grip" id="dmGrip" title=""></div>
+      <div class="col-grip" id="dmGrip" data-tt="chat.resize"></div>
       <header class="dm-head">
         <nav id="dmTabs" class="conv-bar"></nav>
         <button id="dmClose" class="icon-btn sm" data-i="x"></button>
@@ -399,7 +400,8 @@
   <script src="/screenpen.js?v=3"></script>
   <script src="/ann.js?v=13"></script>
   <script src="/docedit.js?v=11"></script>
-  <script src="/app.js?v=23"></script>
+  <script src="/camfx.js?v=1"></script>
+  <script src="/app.js?v=24"></script>
   <script type="module" src="/scene/studio.js?v=5"></script>
 </body>
 </html>

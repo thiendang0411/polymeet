@@ -162,3 +162,43 @@ body:has(#app.in-call:not(.hidden)) .toasts { bottom: auto; top: max(18px, env(s
 /* điện thoại: thanh nút cuộc gọi vừa khít bề ngang */
 @media (max-width: 760px) { .call-ctrls { align-self: stretch; padding: 6px; gap: 4px; } .call-ctrls .cbtn { flex: 1 1 0; width: auto; min-width: 0; max-width: 54px; } }
 [dir=rtl] .back-ic { transform: scaleX(-1); } .lang-opt.sel small { color: #ffe9da; }
+
+/* ---------- xem trước camera, phông nền, làm đẹp ---------- */
+#sheet.cam .modal-card { width: min(980px, 100%); }
+.cam-set { display: grid; grid-template-columns: 1.15fr 1fr; gap: 26px; align-items: start; }
+.cam-left, .cam-right { display: grid; gap: 14px; min-width: 0; } .cam-left { position: sticky; top: 0; }
+.cam-view { position: relative; aspect-ratio: 16 / 10; border-radius: 18px; overflow: hidden; background: #1c1c1e; box-shadow: inset 0 0 0 1px rgba(0, 0, 0, .2); }
+.cam-view video { width: 100%; height: 100%; object-fit: cover; transform: scaleX(-1); display: block; }
+.cam-wait { position: absolute; inset-inline: 0; bottom: 12px; margin: auto; width: max-content; max-width: 90%; padding: 7px 14px; border-radius: 12px; color: #fff; background: rgba(20, 22, 26, .78); font-size: 14px; } .cam-wait.hidden { display: none; }
+.cam-bgs { display: grid; grid-template-columns: repeat(auto-fill, minmax(92px, 1fr)); gap: 10px; }
+.cam-bg { border: 0; padding: 0; background: none; font: inherit; color: var(--text); cursor: pointer; display: grid; gap: 5px; min-width: 0; }
+.cam-bg .th { display: grid; place-items: center; aspect-ratio: 16 / 9; border-radius: 11px; overflow: hidden; background: linear-gradient(#fff, #eceef2); box-shadow: inset 0 0 0 1px #d9dce2; }
+.cam-bg img { width: 100%; height: 100%; object-fit: cover; display: block; } .cam-bg svg { width: 22px; height: 22px; } .cam-bg.blur1 svg { filter: blur(.6px); } .cam-bg.blur2 svg { filter: blur(1.6px); }
+.cam-bg em { font-style: normal; font-size: 12.5px; line-height: 1.3; text-align: center; overflow-wrap: anywhere; }
+.cam-bg.on .th { box-shadow: 0 0 0 3px var(--amber); } .cam-bg.on em { font-weight: 600; color: var(--amber-ink); } .cam-bg:focus-visible .th { outline: 3px solid var(--amber-ink); outline-offset: 3px; }
+.cam-h { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 6px; } .cam-h b { margin-inline-end: auto; }
+.cam-sl { display: grid; grid-template-columns: 116px minmax(0, 1fr); align-items: center; gap: 12px; font-size: 14.5px; } .cam-sl.hidden { display: none; } .cam-sl input { width: 100%; min-height: 28px; }
+@media (max-width: 760px) { .cam-set { grid-template-columns: minmax(0, 1fr); gap: 16px; } .cam-left { position: static; } .cam-view { aspect-ratio: 4 / 3; max-height: 38vh; width: 100%; } .cam-left .btn.accent { position: sticky; bottom: 0; } }
+
+/* ---------- mở bảng trắng khi đang họp: khung hình và nút điều khiển thu xuống dải dưới cùng ---------- */
+body.calling.annot-open { --strip: 108px; }
+body.calling.annot-open .annot:not(.hidden) { bottom: calc(var(--strip) + env(safe-area-inset-bottom)); padding-bottom: 6px; }
+body.calling.annot-open #app #stage { position: fixed; z-index: 85; inset: auto 0 0 0; height: calc(var(--strip) + env(safe-area-inset-bottom)); margin: 0; padding: 8px 12px calc(8px + env(safe-area-inset-bottom)); border-radius: 0; display: flex; flex-direction: row; align-items: center; gap: 12px; }
+body.calling.annot-open #stage .stage-top, body.calling.annot-open #stage #cScreen, body.calling.annot-open #stage #cEmoji, body.calling.annot-open #stage #cPeople, body.calling.annot-open #stage #cChat, body.calling.annot-open #stage #cExpand, body.calling.annot-open #stage #cMore, body.calling.annot-open #stage #cStt { display: none; }
+body.calling.annot-open #grid { flex: 1 1 0; min-width: 0; height: 100%; display: flex; gap: 8px; overflow-x: auto; scrollbar-width: none; padding: 3px; }
+body.calling.annot-open #grid .tile, body.calling.annot-open #grid .tile.featured { flex: 0 0 auto; height: 100%; width: auto; min-height: 0; aspect-ratio: 16 / 10; border-radius: 12px; display: block; }
+body.calling.annot-open #grid .tools { display: none; } body.calling.annot-open #grid .label { font-size: 11.5px; inset-inline: 4px auto; bottom: 4px; max-width: calc(100% - 8px); }
+body.calling.annot-open #grid .avatar .av { width: 42px; height: 42px; font-size: 16px; }
+body.calling.annot-open #stage .call-ctrls { flex: 0 0 auto; align-self: center; }
+body.calling.annot-open #subtitles { position: fixed; bottom: calc(var(--strip) + 10px); inset-inline: 0; margin: auto; z-index: 87; pointer-events: none; }
+body.calling.annot-open.wb-chat #app > .chat { bottom: calc(var(--strip) + 6px) !important; }
+@media (max-width: 760px) { body.calling.annot-open { --strip: 74px; } body.calling.annot-open #app #stage { padding-inline: 8px; gap: 6px; } body.calling.annot-open #stage #cTts, body.calling.annot-open #stage #cHand { display: none; } body.calling.annot-open #stage .call-ctrls .cbtn { width: 42px; height: 42px; flex: 0 0 42px; } }
+.modal { z-index: 96; } /* trên bảng trắng và cột Cuộc họp của tôi */
+/* nút mở file chung luôn hiện: trước đây chỉ hiện khi rê chuột nên người nhận không biết là sửa được */
+.doc-card .wb-btn, .msg:hover .doc-card .wb-btn, .msg.act .doc-card .wb-btn, .doc-card:focus-within .wb-btn { position: static; transform: none; opacity: 1; align-self: flex-start; box-shadow: var(--key-edge); }
+.ann-btn { opacity: 1; transform: none; }
+/* hàng nút cuộc gọi co lại khi khung hẹp, không tràn ra ngoài */
+.stage { container-type: inline-size; } .call-ctrls { max-width: 100%; } .call-ctrls .cbtn, .call-ctrls .emoji-wrap { flex: 0 1 50px; min-width: 0; } .call-ctrls .emoji-wrap .cbtn { width: 100%; } .call-ctrls .cbtn.danger { flex: 0 1 62px; }
+@container (max-width: 640px) { .call-ctrls { gap: 4px; padding: 7px; } .call-ctrls .cbtn { padding: 0; } }
+/* khung hẹp (iPad dọc): nút ít dùng dồn vào nút Thêm để các nút còn lại đủ rộng mà bấm */
+@container (max-width: 560px) { #stage .call-ctrls #cFx, #stage .call-ctrls #cStt, #stage .call-ctrls #cExpand, #stage .call-ctrls .emoji-wrap, #stage .call-ctrls #cEmoji { display: none; } #stage .call-ctrls #cMore { display: inline-grid !important; place-items: center; } }
