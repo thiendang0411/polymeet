@@ -3,7 +3,7 @@
   "name": "PolyMeet",
   "short_name": "PolyMeet",
   "description": "Họp, chat và gửi file với phiên dịch tức thì",
-  "start_url": "/",
+  "start_url": "/app",
   "scope": "/",
   "display": "standalone",
   "background_color": "#eceef2",

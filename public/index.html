@@ -14,7 +14,7 @@
   <link rel="icon" id="favicon" href="data:," />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;500;600;700&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="/style.css?v=24" />
+  <link rel="stylesheet" href="/style.css?v=25" />
 </head>
 <body>
   <div class="bg" aria-hidden="true"><span class="blob b1"></span><span class="blob b2"></span><span class="blob b3"></span></div>
@@ -36,11 +36,18 @@
     <div class="glass card-lg">
       <div class="brand-row">
         <div class="brand"><span class="logo">P</span> PolyMeet</div>
-        <button class="lang-btn" data-action="pick-lang"><span data-i="globe"></span><span class="cur-lang"></span></button>
+        <button class="lang-btn" data-action="pick-lang"><span data-i="globe"></span><span class="two"><small lang="en">Choose language</small><b class="cur-lang"></b></span></button>
       </div>
-      <h1 data-t="home.title"></h1>
-      <p class="lead" data-t="home.lead"></p>
-      <button id="btnCreate" class="btn accent lg block" data-t="home.create"></button>
+      <h1 class="h-create" data-t="create.heading"></h1>
+      <form id="createForm" class="create-form">
+        <label class="lbl"><span data-t="create.title"></span><input id="crTitle" class="field" maxlength="60" required autocomplete="off" data-tp="create.titlePh" /></label>
+        <div class="two-col">
+          <label class="lbl"><span><span data-t="create.company"></span> <small data-t="create.optional"></small></span><input id="crCompany" class="field" maxlength="80" autocomplete="organization" /></label>
+          <label class="lbl"><span><span data-t="create.organizer"></span> <small data-t="create.optional"></small></span><input id="crOrganizer" class="field" maxlength="60" autocomplete="name" /></label>
+        </div>
+        <label class="lbl"><span><span data-t="create.desc"></span> <small data-t="create.optional"></small></span><textarea id="crDesc" class="field" rows="2" maxlength="600" data-tp="create.descPh"></textarea></label>
+        <button id="btnCreate" class="btn accent lg block" data-t="home.create"></button>
+      </form>
       <div class="or"><span data-t="home.or"></span></div>
       <form id="joinForm" class="row">
         <input id="joinCode" class="field" data-tp="home.joinPh" autocomplete="off" />
@@ -49,10 +56,6 @@
       <div id="recentWrap" class="recent hidden">
         <div class="sec-title" data-t="home.recent"></div>
         <div id="recentList" class="recent-list"></div>
-      </div>
-      <div class="chips">
-        <span class="chip" data-t="home.f1"></span><span class="chip" data-t="home.f2"></span>
-        <span class="chip" data-t="home.f3"></span><span class="chip" data-t="home.f4"></span>
       </div>
       <button type="button" class="btn block install-btn hidden"><span data-i="download"></span><span data-t="app.install"></span></button>
     </div>
@@ -63,10 +66,11 @@
     <form id="prejoinForm" class="glass card-lg">
       <div class="brand-row">
         <div class="brand"><span class="logo">P</span> PolyMeet</div>
-        <button type="button" class="lang-btn" data-action="pick-lang"><span data-i="globe"></span><span class="cur-lang"></span></button>
+        <button type="button" class="lang-btn" data-action="pick-lang"><span data-i="globe"></span><span class="two"><small lang="en">Choose language</small><b class="cur-lang"></b></span></button>
       </div>
       <p class="kicker" data-t="pre.invited"></p>
       <h2 id="pjTitle"></h2>
+      <div id="pjInfo" class="meet-info hidden"></div>
       <div id="pjHost" class="badge-host hidden" data-t="pre.youAreHost"></div>
       <label class="lbl"><span data-t="pre.name"></span>
         <input id="pjName" class="field" maxlength="40" required data-tp="pre.namePh" autocomplete="name" />
@@ -122,6 +126,7 @@
       <div class="glass card room-card">
         <input id="roomTitle" class="room-title" maxlength="60" data-tp="room.titlePh" />
         <div class="room-code mono" id="roomCode"></div>
+        <div id="roomInfo" class="meet-info hidden"></div>
         <div id="clockCard" class="clock-card hidden">
           <span id="clockMain"><span data-i="clock"></span><b id="clockTime">—</b></span>
           <div id="clockExtend" class="clock-extend hidden">
@@ -389,6 +394,6 @@
   <script src="/socket.io/socket.io.js"></script>
   <script src="/ann.js?v=12"></script>
   <script src="/docedit.js?v=10"></script>
-  <script src="/app.js?v=18"></script>
+  <script src="/app.js?v=19"></script>
 </body>
 </html>

@@ -23,6 +23,7 @@ const tts = require('./tts');
 const minutes = require('./minutes');
 const db = require('./db');
 const zalo = require('./zalo');
+const geo = require('./geo');
 const { applyFixes } = require('./pdfrev');
 
 const PORT = process.env.PORT || 3000;
@@ -61,7 +62,7 @@ const saveTimers = new Map();
 const essSaved = new Map();
 function roomEssentials(r) {
   const adm = Object.entries(r.admitted || {}).slice(-300);
-  return { settings: r.settings, title: r.title || '', admitted: Object.fromEntries(adm), banned: (r.banned || []).slice(-300) };
+  return { settings: r.settings, title: r.title || '', info: r.info || null, admitted: Object.fromEntries(adm), banned: (r.banned || []).slice(-300) };
 }
 function saveEssentials(r) {
   const ess = roomEssentials(r), js = JSON.stringify(ess);
@@ -74,6 +75,7 @@ function restoreEssentials(r) {
   if (!ess) return;
   if (ess.settings) r.settings = { ...r.settings, ...ess.settings };
   if (ess.title) r.title = ess.title;
+  if (ess.info) r.info = ess.info;
   r.admitted = { ...(ess.admitted || {}), ...(r.admitted || {}) };
   r.banned = [...new Set([...(ess.banned || []), ...(r.banned || [])])];
   essSaved.set(r.id, JSON.stringify(roomEssentials(r)));
@@ -314,18 +316,24 @@ setInterval(async () => {
 }, 60e3).unref();
 
 app.get('/healthz', (_req, res) => res.type('text/plain').send('ok'));
-app.get('/api/config', (_req, res) => res.json({ languages: LANG_NAMES, maxFileMb: MAX_FILE_MB, translate: providers, tts: tts.provider, minutes: minutes.available(), mail: !!minutes.mailProvider(), zalo: zalo.available('invite') }));
+app.get('/api/config', (req, res) => res.json({ geo: geo.guess(req.headers, clientIp(req.headers, req.socket.remoteAddress), LANG_NAMES), languages: LANG_NAMES, maxFileMb: MAX_FILE_MB, translate: providers, tts: tts.provider, minutes: minutes.available(), mail: !!minutes.mailProvider(), zalo: zalo.available('invite') }));
+const cleanInfo = (b) => ({ company: clip(b?.company, 80).trim(), organizer: clip(b?.organizer, 60).trim(), desc: clip(b?.desc, 600).trim() });
 app.post('/api/rooms', (req, res) => {
   // chỉ tạo cuộc họp từ trang gốc, không tạo từ bên trong một link họp
   if (/^https?:\/\/[^/]+\/r\//.test(req.headers.referer || '')) return res.status(403).json({ error: 'home_only' });
   const cap = adminSettings().maxRooms;
   if (cap > 0 && [...rooms.values()].filter((r) => r.meeting).length >= cap) return res.status(429).json({ error: 'Đã đạt số phòng họp tối đa, thử lại sau' });
-  res.json(createRoom());
+  // tên cuộc họp bắt buộc; công ty, người tổ chức, mô tả tùy chọn
+  const title = clip(req.body?.title, 60).trim();
+  if (!title) return res.status(400).json({ error: 'title_required' });
+  const made = createRoom(), r = rooms.get(made.id);
+  r.title = title; r.info = cleanInfo(req.body); saveRoom(r);
+  res.json(made);
 });
 app.get('/api/rooms/:id', async (req, res) => {
   const r = await loadRoom(req.params.id);
   if (!r) return res.status(404).json({ error: 'notfound' });
-  res.json({ id: r.id, title: r.title });
+  res.json({ id: r.id, title: r.title, info: r.info || null });
 });
 
 // Giọng đọc AI (stream mp3)
@@ -344,20 +352,28 @@ const i18nJobs = new Map();
 function cachedDict(lang) {
   const bundled = path.join(__dirname, 'public', 'i18n', `${lang}.json`);
   if (fs.existsSync(bundled)) return JSON.parse(fs.readFileSync(bundled, 'utf8'));
-  const cached = path.join(I18N_DIR, `${lang}.${I18N_TAG()}.json`);
-  if (!fs.existsSync(cached)) return null;
-  const dict = JSON.parse(fs.readFileSync(cached, 'utf8'));
-  return Object.keys(EN_DICT()).every((k) => k in dict) ? dict : null;
+  const dict = savedDict(lang);
+  return dict && Object.keys(EN_DICT()).every((k) => k in dict) ? dict : null;
+}
+// bản đã dịch lưu cả trên đĩa lẫn kho bền vững: máy chủ khởi động lại không phải dịch lại từ đầu
+function savedDict(lang) {
+  const file = path.join(I18N_DIR, `${lang}.${I18N_TAG()}.json`);
+  try { return JSON.parse(fs.readFileSync(file, 'utf8')); } catch { return db.get(`i18n:${lang}.${I18N_TAG()}`) || null; }
 }
 function buildDict(lang) {
   if (!i18nJobs.has(lang)) {
-    const en = EN_DICT();
+    const full = EN_DICT(), old = savedDict(lang) || {};
+    const en = Object.fromEntries(Object.entries(full).filter(([k]) => !(k in old))); // chỉ dịch chuỗi mới thêm
     i18nJobs.set(lang, translateDict(en, lang)
       .then((d) => {
         // chỉ lưu khi phần lớn đã được dịch (tránh lưu bản toàn tiếng Anh khi dịch vụ dịch hết hạn mức)
         const changed = Object.keys(en).filter((k) => d[k] !== en[k]).length;
-        if (changed > Object.keys(en).length * 0.6) fs.writeFileSync(path.join(I18N_DIR, `${lang}.${I18N_TAG()}.json`), JSON.stringify(d));
-        return d;
+        const all = Object.fromEntries(Object.keys(full).map((k) => [k, d[k] ?? old[k] ?? full[k]]));
+        if (changed > Object.keys(en).length * 0.6) {
+          fs.writeFileSync(path.join(I18N_DIR, `${lang}.${I18N_TAG()}.json`), JSON.stringify(all));
+          db.set(`i18n:${lang}.${I18N_TAG()}`, all).catch(() => {});
+        }
+        return all;
       })
       .finally(() => i18nJobs.delete(lang)));
   }
@@ -398,7 +414,8 @@ function adminSettings() {
 /** Bối cảnh dịch của phòng = từ điển thuật ngữ chung của công ty + bối cảnh riêng của phòng */
 function ctxFor(r) {
   const g = (adminSettings().glossary || '').trim(), c = (r?.settings?.context || '').trim();
-  return [g && `Company glossary:\n${g}`, c].filter(Boolean).join('\n\n');
+  const i = r?.info || {}, about = [r?.title && `Meeting: ${r.title}`, i.company && `Company: ${i.company}`, i.desc && `About: ${i.desc}`].filter(Boolean).join('\n');
+  return [g && `Company glossary:\n${g}`, about, c].filter(Boolean).join('\n\n');
 }
 const notifyTo = () => { const s = adminSettings(); const e = (s.notifyEmail || process.env.ADMIN_EMAIL || '').trim(); return minutes.EMAIL_RE.test(e) ? e : ''; };
 /** Thông báo email cho quản trị viên theo loại sự kiện đã bật trong cài đặt */
@@ -929,7 +946,29 @@ app.get('/api/admin/history/:id/txt', localOnly, async (req, res) => {
   res.type('text/plain; charset=utf-8').send(minutes.transcriptText(a));
 });
 
-app.use(express.static(path.join(__dirname, 'public')));
+// ---------- Trang giới thiệu (/) và ứng dụng (/app) ----------
+const NATIVE = { en: 'English', vi: 'Tiếng Việt', zh: '中文', ja: '日本語', ko: '한국어', th: 'ไทย', id: 'Bahasa Indonesia', ms: 'Bahasa Melayu', fr: 'Français', de: 'Deutsch', es: 'Español', pt: 'Português', it: 'Italiano', ru: 'Русский', ar: 'العربية', hi: 'हिन्दी', km: 'ខ្មែរ', lo: 'ລາວ' };
+const cookieLang = (headers) => (/(?:^|;\s*)pm_lang=([a-z]{2})/.exec(headers.cookie || '') || [])[1];
+app.get('/', (req, res) => {
+  const ip = clientIp(req.headers, req.socket.remoteAddress);
+  // thứ tự: link có ?lang → ngôn ngữ khách đã tự chọn → quốc gia của IP → trình duyệt → tiếng Anh
+  const lang = [req.query.lang, cookieLang(req.headers), geo.guess(req.headers, ip, LANG_NAMES).lang, 'en'].find((l) => typeof l === 'string' && LANG_NAMES[l]);
+  let dict = cachedDict(lang), shown = lang;
+  if (!dict) { buildDict(lang).catch(() => {}); dict = { ...EN_DICT(), ...(savedDict(lang) || {}) }; if (!savedDict(lang)) shown = 'en'; }
+  const origin = originOf(req.headers);
+  const film = JSON.stringify(Object.fromEntries(Object.entries(dict).filter(([k]) => k.startsWith('film.') || k === 'create.title' || k === 'home.create'))).replace(/</g, '\\u003c');
+  const vars = {
+    LANG: shown, WANT: lang, DIR: shown === 'ar' ? 'rtl' : 'ltr', ORIGIN: origin, NATIVE: NATIVE[lang],
+    ALTERNATES: Object.keys(NATIVE).map((l) => `<link rel="alternate" hreflang="${l}" href="${esc(origin)}/?lang=${l}" />`).join(''),
+    LANGS: Object.entries(NATIVE).map(([l, n]) => `<li><a href="/?lang=${l}" hreflang="${l}" lang="${l}" data-lang="${l}"${l === lang ? ' aria-current="true"' : ''}>${n}</a></li>`).join(''),
+    FILM: film,
+  };
+  const html = fs.readFileSync(path.join(__dirname, 'views', 'landing.html'), 'utf8')
+    .replace(/\{\{([\w.]+)\}\}/g, (_, k) => (k in vars ? (/^(ALTERNATES|LANGS|FILM)$/.test(k) ? vars[k] : esc(vars[k])) : esc(dict[k] ?? k)));
+  res.set({ 'Cache-Control': 'private, no-cache', Vary: 'Accept-Language, Cookie' }).type('html').send(html);
+});
+app.get('/app', (_req, res) => res.sendFile(path.join(__dirname, 'public', 'index.html')));
+app.use(express.static(path.join(__dirname, 'public'), { index: false }));
 app.get('/r/:id', (req, res) => {
   if (!ROOM_RE.test(req.params.id)) return res.redirect('/');
   res.sendFile(path.join(__dirname, 'public', 'index.html'));
@@ -1125,7 +1164,7 @@ function liveMeetings() {
 
 // =================== Realtime ===================
 const isMod = (u) => u && (u.role === 'host' || u.role === 'cohost');
-const publicRoom = (r) => ({ title: r.title, settings: r.settings, pins: r.pins, spotlight: r.spotlight || null });
+const publicRoom = (r) => ({ title: r.title, info: r.info || null, settings: r.settings, pins: r.pins, spotlight: r.spotlight || null });
 const strip = (u) => { const { token, did, ip, visible, awaySince, ...rest } = u; void token; void did; void ip; void visible; void awaySince; return rest; };
 const DID_RE = /^[a-f0-9]{24}$/;
 const REJOIN_GRACE = 12 * 3600e3; // mất kết nối (chuyển ứng dụng, khóa màn hình, rớt mạng): vào lại ngay; chỉ bấm Rời phòng mới phải được duyệt lại
@@ -1401,7 +1440,8 @@ function applyRoomSettings(r, by, patch = {}) {
   const s = r.settings, R = rt(r.id), roomId = r.id;
   for (const k of ROOM_FLAGS) if (k in patch) s[k] = !!patch[k];
   if ('context' in patch) s.context = clip(patch.context, 3000);
-  if ('title' in patch) r.title = clip(patch.title, 60).trim();
+  if ('title' in patch) r.title = clip(patch.title, 60).trim() || r.title; // đã đặt tên thì không để trống
+  if (patch.info) r.info = cleanInfo(patch.info);
   if ('allowUnmute' in patch && s.allowUnmute) {
     for (const u of R.users.values()) if (u.micLocked) { u.micLocked = false; io.to(u.id).emit('force', { micUnlocked: true, by }); io.to(roomId).emit('user-updated', strip(u)); }
     R.hostMuted.clear();

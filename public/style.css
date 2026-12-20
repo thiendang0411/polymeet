@@ -1242,3 +1242,15 @@ body.meets-open .meet-col { display: flex; } body.meets-open .meet-fab { display
 @media (display-mode: standalone) and (min-width: 761px) {
   #app { padding-top: max(16px, env(safe-area-inset-top)); padding-bottom: max(16px, env(safe-area-inset-bottom)); }
 }
+
+/* ===== Nút chọn ngôn ngữ, biểu mẫu tạo cuộc họp ===== */
+.lang-btn .two { display: grid; text-align: start; line-height: 1.2; } .lang-btn .two small { font-size: 11.5px; color: var(--mute); } .lang-btn .two b { font-size: 13.5px; color: var(--text); }
+.lang-btn:has(.two) { padding: 7px 16px 7px 12px; gap: 9px; border-color: rgba(194,94,0,.45); background: #fff; }
+.h-create { margin-bottom: 0; }
+.create-form { display: flex; flex-direction: column; gap: 14px; } .create-form .lbl small { display: inline; }
+.two-col { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; align-items: end; } @media (max-width: 480px) { .two-col { grid-template-columns: 1fr; } }
+#home.screen, #prejoin.screen { overflow-y: auto; } #home > .card-lg, #prejoin > .card-lg { margin: auto; }
+.meet-info { display: grid; gap: 6px; font-size: 13px; } .meet-info div { display: flex; gap: 8px; } .meet-info small { color: var(--mute); flex: none; } .meet-info span { font-weight: 600; min-width: 0; overflow-wrap: anywhere; }
+.meet-info p { margin: 0; color: var(--mute); white-space: pre-line; overflow-wrap: anywhere; max-height: 96px; overflow-y: auto; } .meet-info .link { margin: 0; justify-self: start; }
+.room-card .meet-info { padding: 0 6px; }
+@media (max-width: 1279px) { body.has-meets #home.screen { padding-bottom: 160px; } }

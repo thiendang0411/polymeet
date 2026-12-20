@@ -9,6 +9,6 @@ self.addEventListener('fetch', (e) => {
   const u = new URL(e.request.url);
   if (u.origin !== location.origin) return;
   if (u.pathname === '/icons/icon-192.png') return e.respondWith(fetch(e.request).catch(() => caches.match(u.pathname)));
-  if (e.request.mode !== 'navigate' || !(u.pathname === '/' || u.pathname.startsWith('/r/'))) return;
+  if (e.request.mode !== 'navigate' || !(u.pathname === '/' || u.pathname === '/app' || u.pathname.startsWith('/r/'))) return;
   e.respondWith(fetch(e.request).then((r) => ([502, 503, 504].includes(r.status) ? caches.match(PAGE) : r)).catch(() => caches.match(PAGE)));
 });

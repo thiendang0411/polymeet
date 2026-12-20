@@ -106,7 +106,7 @@
     $$('.cur-lang').forEach((el) => { el.textContent = NATIVE[S.lang]; });
   }
   async function loadLang(lang) {
-    if (!EN['home.title']) EN = await fetch('/api/i18n/en').then((r) => r.json());
+    if (!EN['home.create']) EN = await fetch('/api/i18n/en').then((r) => r.json());
     if (lang === 'en') DICT = EN;
     else {
       const slow = setTimeout(() => toast(t('toast.loadingLang'), { ms: 8000 }), 600);
@@ -193,7 +193,7 @@
     $('#noticeText').textContent = t(textKey, vars);
     show('notice');
   }
-  $('#noticeBtn').onclick = () => { location.href = '/'; };
+  $('#noticeBtn').onclick = () => { location.href = '/app'; };
   function openSheet(title, ...body) {
     $('#sheetTitle').textContent = title;
     $('#sheetBody').replaceChildren(...body);
@@ -213,8 +213,10 @@
     // Danh sách cuộc họp gần đây không hiển thị ở trang chính nữa — quản lý trong /admin
     $('#recentWrap')?.classList.add('hidden');
   }
-  async function createMeeting() {
-    const r = await fetch('/api/rooms', { method: 'POST' }).then((x) => x.json());
+  async function createMeeting(info) {
+    const res = await fetch('/api/rooms', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(info) });
+    const r = await res.json();
+    if (!res.ok) throw new Error(r.error || 'error');
     localStorage.setItem(`pm_host_${r.id}`, r.hostKey);
     return r;
   }
@@ -222,11 +224,17 @@
   // ================= boot =================
   async function boot() {
     S.cfg = await fetch('/api/config').then((r) => r.json());
-    if (!S.lang) {
-      const nav = (navigator.languages || [navigator.language || 'en']).map((l) => l.slice(0, 2));
-      S.lang = nav.find((l) => NATIVE[l]) || 'en';
-    }
+    // Ngôn ngữ: khách tự chọn thì giữ nguyên; chưa chọn thì mỗi lần mở đều theo quốc gia của địa chỉ IP
+    const g = S.cfg.geo || {}, store = localStorage;
+    const manual = S.lang && store.getItem('pm_lang_src') !== 'auto';
+    let offer = null;
+    if (!manual) {
+      S.lang = g.lang || S.lang || (navigator.languages || []).map((l) => l.slice(0, 2)).find((l) => NATIVE[l]) || 'en';
+      store.setItem('pm_lang', S.lang); store.setItem('pm_lang_src', 'auto');
+    } else if (g.country && g.lang && g.lang !== S.lang && store.getItem('pm_lang_cc') && store.getItem('pm_lang_cc') !== g.country) offer = g.lang;
+    if (g.country) store.setItem('pm_lang_cc', g.country);
     await loadLang(S.lang);
+    if (offer) setTimeout(() => toast(`${NATIVE[offer]}?`, { ms: 12000, actions: [[NATIVE[offer], () => chooseLang(offer), 'accent']] }), 800); // sang nước khác: hỏi, không tự đổi lựa chọn của khách
     const flash = sessionStorage.getItem('pm_flash');
     if (flash) { sessionStorage.removeItem('pm_flash'); setTimeout(() => toast(flash, { ms: 7000 }), 400); }
     const m = location.pathname.match(/^\/r\/([a-z0-9-]{4,40})$/);
@@ -242,11 +250,10 @@
       S.roomInfo = info;
       // Khách mới: luôn hỏi ngôn ngữ trước tiên. Chủ phòng / khách đã được duyệt quay lại: vào thẳng.
       // Tab này vừa ở trong phòng (iPad tự tải lại trang) hoặc chuyển từ cột "Cuộc họp của tôi": vào lại luôn.
-      const known = (S.hostKey || S.guestToken) && localStorage.getItem('pm_lang');
+      const known = S.hostKey || S.guestToken;
       if (known && S.name && sessionStorage.getItem('pm_in') === S.roomId) { openPrejoin(); connect(); }
-      else if (known) openPrejoin(); else pickLang(openPrejoin);
-    } else if (!localStorage.getItem('pm_lang')) pickLang(() => show('home'));
-    else show('home');
+      else openPrejoin();
+    } else show('home');
   }
 
   // ================= language picker =================
@@ -268,7 +275,8 @@
   $('#langSearch').addEventListener('input', (e) => renderLangGrid(e.target.value));
   async function chooseLang(code) {
     S.lang = code;
-    localStorage.setItem('pm_lang', code);
+    localStorage.setItem('pm_lang', code); localStorage.setItem('pm_lang_src', 'manual');
+    document.cookie = `pm_lang=${code};path=/;max-age=31536000;samesite=lax`; // để trang giới thiệu cũng theo lựa chọn này
     await loadLang(code);
     if (S.joined) {
       socket.emit('update-me', { lang: code });
@@ -287,12 +295,35 @@
   });
 
   // ================= home & prejoin =================
-  $('#btnCreate').onclick = async () => {
-    const { id, hostKey } = await createMeeting();
-    history.pushState({}, '', `/r/${id}`);
-    Object.assign(S, { roomId: id, hostKey, guestToken: null, roomInfo: { id, title: '' } });
-    openPrejoin();
+  $('#createForm').onsubmit = async (e) => {
+    e.preventDefault();
+    const f = { title: $('#crTitle').value.trim(), company: $('#crCompany').value.trim(), organizer: $('#crOrganizer').value.trim(), desc: $('#crDesc').value.trim() };
+    if (!f.title) { $('#crTitle').value = ''; return $('#crTitle').reportValidity(); }
+    const b = $('#btnCreate'); b.disabled = true;
+    try {
+      const { id, hostKey } = await createMeeting(f);
+      localStorage.setItem('pm_company', f.company);
+      history.pushState({}, '', `/r/${id}`);
+      Object.assign(S, { roomId: id, hostKey, guestToken: null, roomInfo: { id, title: f.title, info: f } });
+      if (!S.name) S.name = f.organizer;
+      openPrejoin();
+    } catch { toast(t('create.failed')); } finally { b.disabled = false; }
   };
+  $('#crCompany').value = localStorage.getItem('pm_company') || ''; $('#crOrganizer').value = S.name;
+  /** Công ty, người tổ chức, mô tả: hiện trước khi vào phòng và trong phòng */
+  function drawInfo(el, i, editable) {
+    const rows = [['create.company', i?.company], ['create.organizer', i?.organizer]].filter(([, v]) => v);
+    el.replaceChildren(...rows.map(([k, v]) => h('div', {}, h('small', {}, t(k)), h('span', {}, v))), i?.desc ? h('p', {}, i.desc) : '',
+      editable ? h('button', { type: 'button', class: 'link', onclick: editInfo }, t(rows.length || i?.desc ? 'create.edit' : 'create.add')) : '');
+    el.classList.toggle('hidden', !el.childElementCount);
+  }
+  function editInfo() {
+    const i = S.room?.info || {};
+    const co = h('input', { class: 'field', maxlength: 80, value: i.company || '' }), or = h('input', { class: 'field', maxlength: 60, value: i.organizer || '' });
+    const de = h('textarea', { class: 'field', rows: 4, maxlength: 600 }); de.value = i.desc || '';
+    openSheet(t('create.edit'), h('label', { class: 'fl' }, t('create.company')), co, h('label', { class: 'fl' }, t('create.organizer')), or, h('label', { class: 'fl' }, t('create.desc')), de,
+      h('button', { class: 'btn accent block', style: 'margin-top:14px', onclick: () => { socket.emit('room-settings', { info: { company: co.value, organizer: or.value, desc: de.value } }); closeSheet(); } }, t('common.save')));
+  }
   $('#joinForm').onsubmit = (e) => {
     e.preventDefault();
     const v = $('#joinCode').value.trim().toLowerCase();
@@ -303,6 +334,8 @@
   function openPrejoin() {
     $('#pjTitle').textContent = S.roomInfo?.title || S.roomId;
     $('#pjHost').classList.toggle('hidden', !S.hostKey);
+    drawInfo($('#pjInfo'), S.roomInfo?.info);
+    $('#prejoin .kicker').classList.toggle('hidden', !!S.hostKey);
     $('#pjName').value = S.name;
     $$('[name=pjVoice]').forEach((r) => { r.checked = r.value === S.prefs.myVoice; });
     show('prejoin');
@@ -463,12 +496,13 @@
   function renderRoom() {
     const title = S.room?.title || '';
     if (document.activeElement !== $('#roomTitle')) $('#roomTitle').value = title;
+    drawInfo($('#roomInfo'), S.room?.info, amMod());
     renderChatTitle();
     $('#stageTitle').textContent = title || t('room.untitled');
     updateTabBadge();
   }
   $('#roomTitle').addEventListener('keydown', (e) => { if (e.key === 'Enter') e.target.blur(); });
-  $('#roomTitle').addEventListener('change', (e) => socket.emit('room-settings', { title: e.target.value }));
+  $('#roomTitle').addEventListener('change', (e) => { if (e.target.value.trim()) socket.emit('room-settings', { title: e.target.value }); else { e.target.value = S.room?.title || ''; toast(t('create.titleReq')); } });
   socket.on('room', (room) => {
     const before = S.room?.settings || {};
     S.room = room; renderRoom(); fillSettings(); renderComposerLock(); updateStage(); rememberRoom();
@@ -897,7 +931,7 @@
     teardownCall(true); S.joined = false;
     setTimeout(() => socket.disconnect(), 50);
   }
-  const goHome = () => setTimeout(() => { location.href = '/'; }, 150);
+  const goHome = () => setTimeout(() => { location.href = '/app'; }, 150);
   $('#btnLeaveRoom').onclick = () => leaveDialog();
   /** Rời phòng: hỏi có muốn nhận biên bản cuộc họp qua email không */
   function leaveDialog() {

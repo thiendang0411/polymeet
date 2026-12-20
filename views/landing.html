@@ -1,0 +1,103 @@
+<!DOCTYPE html>
+<html lang="{{LANG}}" dir="{{DIR}}" data-want="{{WANT}}">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <title>PolyMeet: {{lp.h1}}</title>
+  <meta name="description" content="{{lp.sub}}" />
+  <meta property="og:title" content="PolyMeet: {{lp.h1}}" /><meta property="og:description" content="{{lp.sub}}" />
+  <meta property="og:type" content="website" /><meta property="og:url" content="{{ORIGIN}}/" /><meta property="og:image" content="{{ORIGIN}}/icons/icon-512.png" />
+  <meta name="theme-color" content="#ffffff" />
+  <meta name="apple-mobile-web-app-title" content="PolyMeet" />
+  <link rel="manifest" href="/manifest.webmanifest" /><link rel="icon" href="/icons/icon-192.png" /><link rel="apple-touch-icon" href="/icons/apple-touch-icon.png" />
+  {{ALTERNATES}}<link rel="alternate" hreflang="x-default" href="{{ORIGIN}}/" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" /><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="/site/landing.css?v=1" />
+</head>
+<body>
+  <a class="skip" href="#main">{{lp.skip}}</a>
+  <header class="top">
+    <div class="wrap">
+      <a class="brand" href="/"><span>P</span>PolyMeet</a>
+      <details class="langs-menu">
+        <summary><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><circle cx="12" cy="12" r="10"/><path d="M2 12h20M12 2a15 15 0 0 1 0 20M12 2a15 15 0 0 0 0 20"/></svg><span><small lang="en">Choose language</small><b lang="{{WANT}}">{{NATIVE}}</b></span></summary>
+        <ul>{{LANGS}}</ul>
+      </details>
+      <a class="cta" href="/app">{{lp.ctaShort}}</a>
+    </div>
+  </header>
+
+  <main id="main">
+    <section class="hero wrap">
+      <h1>{{lp.h1}}</h1>
+      <div>
+        <p>{{lp.sub}}</p>
+        <div class="acts"><a class="cta big" href="/app">{{home.create}}</a><a class="txt" href="#how">{{lp.seeHow}}</a></div>
+      </div>
+    </section>
+
+    <section class="film-band" aria-label="{{lp.filmLabel}}">
+      <div class="wrap film">
+        <canvas role="img" aria-label="{{lp.filmAlt}}"></canvas>
+        <div class="f-bar" dir="ltr">
+          <button type="button" class="f-play"><svg class="i-play" viewBox="0 0 24 24" width="22" height="22" fill="currentColor" aria-hidden="true"><path d="M7 4.5v15l13-7.5z"/></svg><svg class="i-pause" viewBox="0 0 24 24" width="22" height="22" fill="currentColor" aria-hidden="true"><path d="M6 4h4v16H6zM14 4h4v16h-4z"/></svg></button>
+          <input type="range" min="0" value="0" aria-label="{{lp.filmLabel}}" /><span class="f-time"></span>
+        </div>
+      </div>
+    </section>
+
+    <section class="wrap same">
+      <div class="head"><h2>{{lp.sameT}}</h2><p>{{lp.sameP}}</p></div>
+      <div class="seat-tabs"></div>
+      <div class="seats"></div>
+    </section>
+
+    <section class="wrap strong">
+      <h2>{{lp.strongT}}</h2>
+      <dl>
+        <div><dt>{{lp.a1}}</dt><dd>{{lp.a1p}}</dd></div>
+        <div><dt>{{lp.a2}}</dt><dd>{{lp.a2p}}</dd></div>
+        <div><dt>{{lp.a3}}</dt><dd>{{lp.a3p}}</dd></div>
+        <div><dt>{{lp.a4}}</dt><dd>{{lp.a4p}}</dd></div>
+        <div><dt>{{lp.a5}}</dt><dd>{{lp.a5p}}</dd></div>
+        <div><dt>{{lp.a6}}</dt><dd>{{lp.a6p}}</dd></div>
+      </dl>
+    </section>
+
+    <section class="how" id="how">
+      <div class="wrap">
+        <h2>{{lp.howT}}</h2>
+        <ol>
+          <li><h3>{{lp.s1}}</h3><p>{{lp.s1p}}</p></li>
+          <li><h3>{{lp.s2}}</h3><p>{{lp.s2p}}</p></li>
+          <li><h3>{{lp.s3}}</h3><p>{{lp.s3p}}</p></li>
+          <li><h3>{{lp.s4}}</h3><p>{{lp.s4p}}</p></li>
+        </ol>
+      </div>
+    </section>
+
+    <section class="wrap tongues">
+      <div class="head"><h2>{{lp.langT}}</h2><p>{{lp.langP}}</p></div>
+      <ul>{{LANGS}}</ul>
+    </section>
+
+    <section class="wrap faq">
+      <h2>{{lp.faqT}}</h2>
+      <div>
+        <details><summary>{{lp.q1}}</summary><p>{{lp.q1p}}</p></details>
+        <details><summary>{{lp.q2}}</summary><p>{{lp.q2p}}</p></details>
+        <details><summary>{{lp.q3}}</summary><p>{{lp.q3p}}</p></details>
+        <details><summary>{{lp.q4}}</summary><p>{{lp.q4p}}</p></details>
+        <details><summary>{{lp.q5}}</summary><p>{{lp.q5p}}</p></details>
+      </div>
+    </section>
+
+    <section class="last"><div class="wrap"><h2>{{film.end}}</h2><a class="cta big" href="/app">{{home.create}}</a></div></section>
+  </main>
+  <footer class="wrap"><a class="brand" href="/"><span>P</span>PolyMeet</a><p>{{lp.foot}}</p></footer>
+  <script type="application/json" id="filmText">{{FILM}}</script>
+  <script src="/site/film.js?v=1"></script>
+  <script src="/site/landing.js?v=1"></script>
+</body>
+</html>

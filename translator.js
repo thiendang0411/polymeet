@@ -192,7 +192,7 @@ async function translateDict(dict, to) {
           headers: { "content-type": "application/json", "x-api-key": KEYS.claude, "anthropic-version": "2023-06-01" },
           body: JSON.stringify({
             model: CLAUDE_MODEL, max_tokens: 8000,
-            system: `Translate the JSON values (English UI strings of a video meeting & team chat app) into ${LANG_NAMES[to] || to}. Keep keys unchanged, keep {placeholders} exactly, keep it short like a real app UI. Output ONLY the JSON object.`,
+            system: `Translate the JSON values (English UI strings of a video meeting & team chat app) into ${LANG_NAMES[to] || to}. Keep keys unchanged, keep {placeholders} and the brand name PolyMeet exactly, keep it short like a real app UI. Output ONLY the JSON object.`,
             messages: [{ role: "user", content: JSON.stringify(Object.fromEntries(g)) }],
           }),
         });
