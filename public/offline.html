@@ -1,0 +1,17 @@
+<!DOCTYPE html>
+<html lang="vi"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover"><title>PolyMeet</title>
+<style>
+body{margin:0;min-height:100vh;min-height:100dvh;display:grid;place-items:center;background:#eceef2;color:#1d1d1f;font:16px/1.55 system-ui,-apple-system,'Segoe UI',sans-serif;text-align:center}
+main{padding:24px;max-width:360px}img{width:84px;height:84px}h1{font-size:21px;margin:18px 0 6px}p{margin:0 0 20px;color:#5c6068}
+button{border:0;border-radius:16px;min-height:48px;padding:0 26px;font:600 16px inherit;font-family:inherit;color:#1d1d1f;background:#ffa726;cursor:pointer}
+</style></head><body><main><img src="/icons/icon-192.png" alt=""><h1 id="h"></h1><p id="p"></p><button id="b"></button></main>
+<script>
+var l='';try{l=localStorage.getItem('pm_lang')||''}catch(e){}
+l=l||(navigator.language||'en').slice(0,2);
+var t=l==='vi'?['Chưa kết nối được','Kiểm tra mạng giúp bạn nhé. PolyMeet sẽ tự mở lại khi có kết nối.','Thử lại']:['Can\u2019t connect','Please check your network. PolyMeet will reopen when you are back online.','Try again'];
+document.documentElement.lang=l==='vi'?'vi':'en';
+['h','p','b'].forEach(function(id,i){document.getElementById(id).textContent=t[i]});
+document.getElementById('b').onclick=function(){location.reload()};
+function probe(){fetch('/healthz',{cache:'no-store'}).then(function(r){if(r.ok)location.reload()}).catch(function(){})}
+addEventListener('online',probe);setInterval(probe,5000);
+</script></body></html>

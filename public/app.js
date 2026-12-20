@@ -118,6 +118,8 @@
     applyI18n();
   }
 
+  const standalone = () => matchMedia('(display-mode: standalone)').matches || navigator.standalone === true; // đang chạy như ứng dụng đã cài
+
   // ================= state =================
   const PREFS_DEFAULT = { tts: true, listen: 'speaker', myVoice: '', origVol: 20, rate: 115, showOrig: true, subSize: 'm', v2: true };
   const savedPrefs = JSON.parse(localStorage.getItem('pm_prefs') || '{}');
@@ -832,7 +834,8 @@
   function openMeet(m) {
     if (S.joined && m.id === S.roomId) return toggleMeets(false);
     const url = `/r/${m.id}`;
-    if (S.inCall) { window.open(url, '_blank'); toggleMeets(false); return; } // đang gọi: mở tab mới để không đứt cuộc gọi
+    if (S.inCall && !standalone()) { window.open(url, '_blank'); toggleMeets(false); return; } // đang gọi: mở tab mới để không đứt cuộc gọi
+    if (S.inCall && !confirm(t('meets.callLeave'))) return; // ứng dụng đã cài không có tab
     if (canEnter(m.id)) sessionStorage.setItem('pm_in', m.id);
     location.href = url;
   }
@@ -2485,5 +2488,24 @@
 
   addEventListener('popstate', () => location.reload());
   applyPrefs();
+  // ================= Cài PolyMeet thành ứng dụng =================
+  let installEvt = null;
+  const UA = navigator.userAgent;
+  const isIOS = /iPad|iPhone|iPod/.test(UA) || (/Macintosh/.test(UA) && navigator.maxTouchPoints > 1); // iPad tự nhận là máy Mac
+  const inAppBrowser = /Zalo|FBAN|FBAV|Instagram|Line\//i.test(UA);
+  function renderInstall() {
+    const can = !standalone() && (installEvt || isIOS || /Android/.test(UA));
+    $$('.install-btn').forEach((b) => b.classList.toggle('hidden', !can));
+  }
+  addEventListener('beforeinstallprompt', (e) => { e.preventDefault(); installEvt = e; renderInstall(); });
+  addEventListener('appinstalled', () => { installEvt = null; renderInstall(); $$('.install-btn').forEach((b) => b.classList.add('hidden')); toast(t('app.done')); });
+  $$('.install-btn').forEach((b) => { b.onclick = async () => {
+    if (installEvt) { const ev = installEvt; installEvt = null; ev.prompt(); await ev.userChoice.catch(() => {}); return renderInstall(); }
+    closeModal();
+    const steps = inAppBrowser ? [t(isIOS ? 'app.openSafari' : 'app.openChrome')] : isIOS ? [t('app.ios1'), t('app.ios2'), t('app.ios3')] : [t('app.and1'), t('app.and2')];
+    openSheet(t('app.install'), h('p', { class: 'lead sm' }, t('app.lead')), h('ol', { class: 'steps' }, ...steps.map((x) => h('li', {}, x))), isIOS ? h('p', { class: 'hint' }, t('app.iosNote')) : '');
+  }; });
+  renderInstall();
+  if ('serviceWorker' in navigator) addEventListener('load', () => navigator.serviceWorker.register('/sw.js').catch(() => {}));
   boot();
 })();

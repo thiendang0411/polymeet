@@ -597,5 +597,17 @@
  "meets.named": "{by} nhắc đến bạn",
  "meets.dm": "{by} nhắn riêng cho bạn",
  "meets.leaveAsk": "Rời hẳn cuộc họp \"{title}\"?",
- "meets.hint": "Muốn mở cuộc họp mới, hãy vào trang chủ PolyMeet. Bạn vẫn ở trong các cuộc họp này."
+ "meets.hint": "Muốn mở cuộc họp mới, hãy vào trang chủ PolyMeet. Bạn vẫn ở trong các cuộc họp này.",
+ "app.install": "Cài ứng dụng PolyMeet",
+ "app.lead": "PolyMeet sẽ có biểu tượng trên màn hình chính và mở toàn màn hình như một ứng dụng.",
+ "app.ios1": "Bấm nút Chia sẻ (hình vuông có mũi tên đi lên) trên thanh trình duyệt.",
+ "app.ios2": "Chọn \"Thêm vào MH chính\". Nếu chưa thấy, kéo danh sách xuống hoặc bấm \"Xem thêm\".",
+ "app.ios3": "Bấm \"Thêm\", rồi mở PolyMeet từ màn hình chính.",
+ "app.iosNote": "Ứng dụng không dùng chung dữ liệu với Safari, nên lần đầu cần chọn lại ngôn ngữ và tên. Muốn làm chủ phòng trong ứng dụng thì tạo cuộc họp ngay trong ứng dụng.",
+ "app.and1": "Mở trình đơn ⋮ ở góc trên của Chrome.",
+ "app.and2": "Chọn \"Cài đặt ứng dụng\" hoặc \"Thêm vào màn hình chính\", rồi xác nhận.",
+ "app.openSafari": "Trình duyệt bên trong ứng dụng chat không cài được. Hãy mở trang này bằng Safari rồi bấm lại nút này.",
+ "app.openChrome": "Trình duyệt bên trong ứng dụng chat không cài được. Hãy mở trang này bằng Chrome rồi bấm lại nút này.",
+ "app.done": "Đã cài PolyMeet",
+ "meets.callLeave": "Chuyển sang cuộc họp khác sẽ ngắt cuộc gọi đang diễn ra. Vẫn chuyển?"
 }

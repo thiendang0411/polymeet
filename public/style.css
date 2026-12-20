@@ -1236,3 +1236,9 @@ body.meets-open .meet-col { display: flex; } body.meets-open .meet-fab { display
 .an-actions > .icon-btn { position: sticky; right: 0; z-index: 2; flex: none; background: #fff; } .an-actions > .icon-btn:nth-last-child(2) { right: 46px; }
 @container (max-width: 1060px) { .an-actions .btn .lbl, .an-actions .btn .hide-xs { display: none; } }
 @container (max-width: 620px) { .an-actions { overflow-x: auto; scrollbar-width: none; } .an-title { flex: 0 1 120px; } }
+
+/* ===== Ứng dụng đã cài ===== */
+.steps { margin: 4px 0 12px; padding-left: 22px; line-height: 1.55; } .steps li { margin: 8px 0; } .steps li::marker { font-weight: 700; color: #b25f00; }
+@media (display-mode: standalone) and (min-width: 761px) {
+  #app { padding-top: max(16px, env(safe-area-inset-top)); padding-bottom: max(16px, env(safe-area-inset-bottom)); }
+}

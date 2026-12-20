@@ -597,5 +597,17 @@
  "meets.named": "{by} mentioned you",
  "meets.dm": "{by} sent you a private message",
  "meets.leaveAsk": "Leave the meeting \"{title}\" for good?",
- "meets.hint": "To start a new meeting, go to the PolyMeet home page. You stay in these meetings."
+ "meets.hint": "To start a new meeting, go to the PolyMeet home page. You stay in these meetings.",
+ "app.install": "Install the PolyMeet app",
+ "app.lead": "PolyMeet gets an icon on your home screen and opens full screen like an app.",
+ "app.ios1": "Tap the Share button (a square with an upward arrow) in the browser bar.",
+ "app.ios2": "Choose \"Add to Home Screen\". If you do not see it, scroll down the list or tap \"More\".",
+ "app.ios3": "Tap \"Add\", then open PolyMeet from your home screen.",
+ "app.iosNote": "The app does not share data with Safari, so choose your language and name again the first time. To be the host in the app, create the meeting in the app.",
+ "app.and1": "Open the ⋮ menu at the top of Chrome.",
+ "app.and2": "Choose \"Install app\" or \"Add to Home screen\", then confirm.",
+ "app.openSafari": "The browser inside a chat app cannot install apps. Open this page in Safari, then tap this button again.",
+ "app.openChrome": "The browser inside a chat app cannot install apps. Open this page in Chrome, then tap this button again.",
+ "app.done": "PolyMeet installed",
+ "meets.callLeave": "Switching to another meeting will end your current call. Switch anyway?"
 }
