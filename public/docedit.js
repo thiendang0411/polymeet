@@ -330,10 +330,10 @@
     const root = document.getElementById('docedit');
     D = { ctx, m, root, off: [] };
     const sess = D;
-    const chatOn = () => localStorage.getItem('pm.wb-chat') !== '0';
+    const chatOn = () => (localStorage.getItem('pm.wb-chat') ?? (innerWidth < 1000 ? '0' : '1')) !== '0'; // iPad dọc: mặc định ẩn để đủ chỗ
     const viewersEl = h('div', { class: 'an-viewers' });
     const status = h('small', { class: 'de-status' }, t('de.loading'));
-    const chatBtn = h('button', { class: `btn sm hide-xs${chatOn() ? ' on' : ''}`, title: t('ann.chatHint'), onclick: () => setChat(!document.body.classList.contains('wb-chat')) }, h('span', { html: icon('chat') }), t('ann.chat'));
+    const chatBtn = h('button', { class: `btn sm hide-xs${chatOn() ? ' on' : ''}`, title: t('ann.chatHint'), onclick: () => setChat(!document.body.classList.contains('wb-chat')) }, h('span', { html: icon('chat') }), h('span', { class: 'lbl' }, t('ann.chat')));
     const setChat = (on) => { document.body.classList.toggle('wb-chat', on); chatBtn.classList.toggle('on', on); localStorage.setItem('pm.wb-chat', on ? '1' : '0'); };
     const saveBtn = h('button', { class: 'btn sm accent hidden', title: t('de.postHint'), onclick: () => save(true) }, h('span', { html: icon('send') }), h('span', { class: 'hide-xs' }, t('de.post')));
     const dlBtn = h('button', { class: 'btn sm', title: t('de.downloadHint'), onclick: () => save(false) }, h('span', { html: icon('download') }), h('span', { class: 'hide-xs' }, t('de.download')));
@@ -798,5 +798,26 @@
     if (D.canEdit) ed.focus();
   }
 
-  window.PMDoc = { open, close, event, isOffice, current: () => D };
+  // kết nối lại: gửi các sửa đổi làm lúc mất mạng (app.js giữ hộ), rồi nhận thay đổi của người khác
+  function rejoin(flush) {
+    if (!D?.state) return;
+    const sess = D, { socket, S } = D.ctx;
+    socket.emit('doc-open', { msgId: D.m.id }, (a) => {
+      if (D !== sess || !a || a.error) return;
+      flush();
+      socket.emit('doc-open', { msgId: sess.m.id }, (r) => {
+        if (D !== sess || !r?.state) return;
+        if (r.state.kind === 'sheet') {
+          r.state.sheets.forEach((s) => D.remoteSheet?.({ name: s.name }));
+          const cells = [];
+          r.state.sheets.forEach((s, i) => { const mine = D.state.sheets[i]?.cells || {}; for (const k of new Set([...Object.keys(mine), ...Object.keys(s.cells)])) if (mine[k] !== s.cells[k]) cells.push([i, k, s.cells[k] ?? '']); });
+          if (cells.length) D.remoteCells?.({ cells, by: S.me?.name });
+        } else {
+          const blocks = {}; for (const [k, v] of Object.entries(r.state.blocks)) if (D.state.blocks[k] !== v) blocks[k] = v;
+          D.remoteBlocks?.({ order: r.state.order, blocks, by: S.me?.name });
+        }
+      });
+    });
+  }
+  window.PMDoc = { rejoin, open, close, event, isOffice, current: () => D };
 })();

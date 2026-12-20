@@ -97,4 +97,15 @@ async function archDel(ids) {
   return n;
 }
 
-module.exports = { init, get, set, archPut, archGet, archList, archDel, metaOf, mode: () => mode };
+/** Đọc lại các khóa có tiền tố cho trước (bản chạy trước vừa ghi xong khi máy chủ đổi phiên bản). */
+let refreshing = null, refreshedAt = 0;
+function refresh(prefixes) {
+  if (mode !== 'supabase' || Date.now() - refreshedAt < 3000) return refreshing || Promise.resolve();
+  refreshedAt = Date.now();
+  refreshing = rpc('pm_kv_all', { p_secret: secret })
+    .then((rows) => { for (const row of rows || []) if (prefixes.some((p) => row.k.startsWith(p))) kv.set(row.k, row.v); })
+    .catch((e) => console.log('Đọc lại dữ liệu phòng lỗi:', String(e.message).slice(0, 120)));
+  return refreshing;
+}
+const keys = (prefix) => [...kv.keys()].filter((k) => k.startsWith(prefix));
+module.exports = { refresh, keys, init, get, set, archPut, archGet, archList, archDel, metaOf, mode: () => mode };

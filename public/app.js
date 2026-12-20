@@ -149,7 +149,8 @@
   savePrefs();
   const isMod = (u) => u && (u.role === 'host' || u.role === 'cohost');
   const amMod = () => isMod(S.me);
-  const userByUid = (uid) => [...S.users.values()].find((u) => u.uid === uid);
+  const userByUid = (uid) => { let hit; for (const u of S.users.values()) if (u.uid === uid) { if (!u.away) return u; hit ||= u; } return hit; };
+  const docQueue = [];
   const socket = io({ autoConnect: true, transports: ['websocket', 'polling'] });
 
   // chiều cao vùng nhìn thấy thật (bàn phím điện thoại mở/đóng) -> ô gõ chữ luôn hiện
@@ -183,6 +184,7 @@
     $$('.screen').forEach((s) => s.classList.toggle('hidden', s.id !== id));
     const el = byId(id); el.classList.remove('enter'); void el.offsetWidth; el.classList.add('enter');
     if (id === 'home') renderRecent();
+    renderMeets?.();
   }
   function notice(titleKey, textKey, vars) {
     $('#noticeTitle').textContent = t(titleKey, vars);
@@ -237,7 +239,10 @@
       if (!info) return notice('err.notfoundTitle', 'err.notfound');
       S.roomInfo = info;
       // Khách mới: luôn hỏi ngôn ngữ trước tiên. Chủ phòng / khách đã được duyệt quay lại: vào thẳng.
-      if ((S.hostKey || S.guestToken) && localStorage.getItem('pm_lang')) openPrejoin(); else pickLang(openPrejoin);
+      // Tab này vừa ở trong phòng (iPad tự tải lại trang) hoặc chuyển từ cột "Cuộc họp của tôi": vào lại luôn.
+      const known = (S.hostKey || S.guestToken) && localStorage.getItem('pm_lang');
+      if (known && S.name && sessionStorage.getItem('pm_in') === S.roomId) { openPrejoin(); connect(); }
+      else if (known) openPrejoin(); else pickLang(openPrejoin);
     } else if (!localStorage.getItem('pm_lang')) pickLang(() => show('home'));
     else show('home');
   }
@@ -313,7 +318,9 @@
 
   // ================= join / lobby =================
   function connect() {
-    socket.emit('join', { room: S.roomId, name: S.name, lang: S.lang, hostKey: S.hostKey, guestToken: S.guestToken, voice: S.prefs.myVoice, tz: Intl.DateTimeFormat().resolvedOptions().timeZone }, (res) => {
+    socket.emit('join', { room: S.roomId, name: S.name, lang: S.lang, hostKey: S.hostKey, guestToken: S.guestToken, voice: S.prefs.myVoice, tz: Intl.DateTimeFormat().resolvedOptions().timeZone, prev: S.me?.id || null, vis: !document.hidden }, (res) => {
+      S.knocking = !!res.waiting;
+      if (res.error && res.error !== 'already') sessionStorage.removeItem('pm_in');
       if (res.error === 'notfound') return notice('err.notfoundTitle', 'err.notfound');
       if (res.error === 'locked') return notice('err.lockedTitle', 'err.locked');
       if (res.error === 'banned') return notice('err.kickedTitle', 'err.banned');
@@ -331,22 +338,33 @@
       enterApp(res);
     });
   }
-  $('#btnCancelKnock').onclick = () => { socket.emit('cancel-knock'); show('prejoin'); };
+  $('#btnCancelKnock').onclick = () => { S.knocking = false; socket.emit('cancel-knock'); show('prejoin'); };
   socket.on('admitted', ({ token }) => {
     S.guestToken = token; localStorage.setItem(`pm_guest_${S.roomId}`, token);
     toast(t('wait.admitted'));
     connect();
   });
-  socket.on('denied', () => notice('err.deniedTitle', 'err.denied'));
-  socket.on('kicked', ({ by }) => { S.joined = false; teardownCall(false); notice('err.kickedTitle', 'err.kicked', { by }); });
+  socket.on('denied', () => { S.knocking = false; notice('err.deniedTitle', 'err.denied'); });
+  socket.on('kicked', ({ by }) => { S.joined = false; sessionStorage.removeItem('pm_in'); teardownCall(false); notice('err.kickedTitle', 'err.kicked', { by }); });
   socket.on('connect', () => {
     socket.emit('hello', { did: S.did, name: S.name });
-    if (S.joined) { S.joined = false; connect(); }
+    if (S.joined) { S.joined = false; S.back = true; connect(); } else if (S.knocking) connect();
   });
+  // quay lại tab / mở lại màn hình iPad: nối lại ngay, không chờ hẹn giờ của trình duyệt
+  function wake() {
+    if (document.hidden) { if (S.joined) socket.emit('vis', { on: false }); return; }
+    if (!socket.connected) { if (S.joined || S.knocking || !S.roomId) socket.connect(); } else if (S.joined) socket.emit('vis', { on: true });
+  }
+  document.addEventListener('visibilitychange', wake);
+  addEventListener('pageshow', wake); addEventListener('online', wake); addEventListener('focus', wake);
+  // đang họp thì giữ máy chủ không ngủ (gói miễn phí ngủ sau 15 phút không có lượt truy cập)
+  setInterval(() => { if (S.joined) fetch('/healthz').catch(() => {}); }, 5 * 60e3);
   socket.on('disconnect', (reason) => { if (S.joined && reason !== 'io server disconnect' && reason !== 'io client disconnect') toast(t('toast.reconnecting'), { ms: 5000 }); });
 
   function enterApp(res) {
-    const wasInCall = S.inCall;
+    const wasInCall = S.inCall, back = S.back; S.back = false;
+    const unsent = back ? [...S.pending.values()] : [];
+    const keepScroll = back && !isNearBottom() ? $('#messages').scrollTop : null;
     teardownCall(false);
     S.users.clear(); S.msgs.clear(); S.pending.clear(); S.lastMsg = null; S.caps.clear();
     S.me = res.self; S.session = res.session; S.room = res.room; S.joined = true;
@@ -358,9 +376,14 @@
     S.lobby = res.lobby || [];
     S.lobby.forEach((w) => S.seenLobby.add(w.id));
     for (const m of res.messages) { S.msgs.set(m.id, m); if (m.dm) S.dmOpen.add(convOf(m)); }
+    // tin gõ lúc mất mạng: giữ trên màn hình rồi gửi bù
+    const have = new Set(res.messages.map((m) => m.cid).filter(Boolean));
+    const resend = unsent.filter((m) => !have.has(m.cid));
+    for (const m of resend) { m.from = S.me.id; S.pending.set(m.cid, m); S.msgs.set(m.id, m); }
+    sessionStorage.setItem('pm_in', S.roomId);
     if (S.conv !== 'group' && !S.dmOpen.has(S.conv) && !userByUid(S.conv)) S.conv = 'group';
-    show('app');
-    if (innerWidth <= 1200) $('#app').classList.add('no-panel');
+    if (!back || $('#app').classList.contains('hidden')) show('app');
+    if (!back && innerWidth <= 1200) $('#app').classList.add('no-panel');
     $('#roomCode').textContent = `#${S.roomId}`;
     applyMe();
     renderConv();
@@ -372,6 +395,13 @@
     renderCatchup(res.late || 0);
     renderClock();
     if (wasInCall) joinCall();
+    renderMeets();
+    if (back) {
+      if (keepScroll != null) $('#messages').scrollTop = keepScroll;
+      for (const m of resend) if (m.type === 'text') pushText(m);
+      window.PMAnn?.rejoin?.();
+      window.PMDoc?.rejoin?.(() => { for (const [ev, p] of docQueue.splice(0)) socket.emit(ev, p); });
+    }
   }
   // ---- Đồng hồ cuộc họp: đếm ngược, cảnh báo, chủ phòng gia hạn ----
   let clockTimer = null;
@@ -593,11 +623,11 @@
         if (u.screen) st.append(h('span', { class: 'ic-ok', html: icon('screen') }));
       }
       const me = u.id === S.me?.id;
-      const li = h('li', { onclick: (e) => { if (!me && !e.target.closest('button')) openUserMenu(u, li); } },
+      const li = h('li', { class: u.away ? 'away' : '', onclick: (e) => { if (!me && !e.target.closest('button')) openUserMenu(u, li); } },
         me ? avatar(u) : huMark(avatar(u), u.id),
         h('span', { class: 'nm', 'data-hu': me ? null : u.id }, me ? `${u.name} (${t('people.you')})` : u.name,
           isMod(u) ? h('span', { class: `tag-role ${u.role}` }, u.role === 'host' ? t('role.host') : t('role.cohost')) : null,
-          h('small', {}, `${NATIVE[u.lang] || u.lang} · ${u.voice === 'm' ? '♂' : '♀'}`)),
+          h('small', {}, `${NATIVE[u.lang] || u.lang} · ${u.voice === 'm' ? '♂' : '♀'}${u.away ? ` · ${t('people.away')}` : ''}`)),
         st,
         !me && dmAllowed(u) ? h('button', { class: `icon-btn sm dm-btn${S.unread.get(u.uid) ? ' has' : ''}`, title: t('dm.with', { name: u.name }), html: icon('chat'), onclick: (e) => { e.stopPropagation(); closeDrawers(); openConv(u.uid); } }) : null,
         !me ? h('button', { class: 'icon-btn sm more', title: t('people.actions'), html: icon('more'), onclick: (e) => openUserMenu(u, e.currentTarget) }) : null,
@@ -794,13 +824,57 @@
       h('label', { class: 'fl' }, t('schedule.note')), note,
       status, send);
   };
-  $('#btnNewMeeting').onclick = async () => {
-    const w = window.open('about:blank', '_blank');
-    try {
-      const { id } = await createMeeting();
-      if (w) { w.location.href = `/r/${id}`; toast(t('toast.newMeeting')); } else location.href = `/r/${id}`;
-    } catch { w?.close(); toast(t('toast.uploadFail')); }
-  };
+  // ================= Cuộc họp của tôi: cột bên phải, báo khi được nhắc tên =================
+  S.meets = [];
+  const otherMeets = () => S.meets.filter((m) => !(S.joined && m.id === S.roomId));
+  const meetPings = () => otherMeets().reduce((a, m) => a + m.n, 0);
+  const canEnter = (id) => localStorage.getItem(`pm_host_${id}`) || localStorage.getItem(`pm_guest_${id}`);
+  function openMeet(m) {
+    if (S.joined && m.id === S.roomId) return toggleMeets(false);
+    const url = `/r/${m.id}`;
+    if (S.inCall) { window.open(url, '_blank'); toggleMeets(false); return; } // đang gọi: mở tab mới để không đứt cuộc gọi
+    if (canEnter(m.id)) sessionStorage.setItem('pm_in', m.id);
+    location.href = url;
+  }
+  const toggleMeets = (on) => document.body.classList.toggle('meets-open', on);
+  function renderMeets() {
+    const others = otherMeets();
+    const scr = $$('.screen').find((s) => !s.classList.contains('hidden'))?.id;
+    const on = others.length > 0 && (scr === 'app' || scr === 'home');
+    // màn hình vừa: nhường chỗ cho cột cuộc họp, cột Ghim/File mở lại bằng nút như thường
+    if (on && !document.body.classList.contains('has-meets') && innerWidth >= 1280 && innerWidth < 1600) $('#app').classList.add('no-panel');
+    document.body.classList.toggle('has-meets', on);
+    if (!on) toggleMeets(false);
+    const n = meetPings();
+    $('#meetFab').classList.toggle('hidden', !on);
+    $('#meetFab .n').textContent = n || S.meets.length; $('#meetFab').classList.toggle('ping', n > 0);
+    $('#meetCount').textContent = S.meets.length;
+    $('#meetList').replaceChildren(...S.meets.map((m) => {
+      const here = S.joined && m.id === S.roomId, title = m.title || t('room.untitled');
+      const ping = !here && m.n > 0;
+      return h('li', { class: `${here ? 'here' : ''}${ping ? ' ping' : ''}`, title: ping ? t(m.kind === 'dm' ? 'meets.dm' : 'meets.named', { by: m.by }) : title, onclick: (e) => { if (!e.target.closest('.x')) openMeet(m); } },
+        h('span', { class: 'mk' }, initials(title), ping ? h('i', { class: 'badge' }, m.n > 9 ? '9+' : m.n) : ''),
+        h('div', { class: 'tx' }, h('b', {}, title),
+          ping ? h('small', { class: 'call' }, t(m.kind === 'dm' ? 'meets.dm' : 'meets.named', { by: m.by }))
+            : h('small', {}, `${t(m.host ? 'meets.mine' : 'meets.invited')} · ${t(here ? 'meets.here' : m.live ? 'meets.tab' : 'meets.away')}`),
+          h('small', {}, t('meets.people', { n: m.count }))),
+        !here && !m.live ? h('button', { class: 'icon-btn sm x', title: t('room.leave'), html: icon('x'), onclick: () => { if (confirm(t('meets.leaveAsk', { title }))) socket.emit('leave-other', { room: m.id }); } }) : '');
+    }));
+    updateTabBadge();
+  }
+  $('#meetFab').onclick = () => toggleMeets(!document.body.classList.contains('meets-open'));
+  $('#meetClose').onclick = () => toggleMeets(false);
+  socket.on('my-rooms', (list) => {
+    const before = new Map(S.meets.map((m) => [m.id, m.n]));
+    S.meets = list || [];
+    for (const m of otherMeets()) {
+      if (m.n > (before.get(m.id) || 0) && !document.hidden) {
+        beep(1046);
+        toast(`${m.title || t('room.untitled')}: ${t(m.kind === 'dm' ? 'meets.dm' : 'meets.named', { by: m.by })}`, { ms: 9000, actions: [[t('dm.view'), () => openMeet(m), 'accent']] });
+      }
+    }
+    renderMeets();
+  });
   socket.on('invited', ({ room, title, by, token }) => {
     if (room === S.roomId && S.joined) return;
     if (token) localStorage.setItem(`pm_guest_${room}`, token);
@@ -810,11 +884,12 @@
     toast(t('invite.got', { by, title: name }), {
       ms: 45000,
       actions: S.joined
-        ? [[t('invite.newTab'), () => window.open(url, '_blank'), 'accent'], [t('invite.switch'), () => { leaveRoom(); location.href = url; }], [t('invite.later'), () => {}]]
+        ? [[t('invite.newTab'), () => window.open(url, '_blank'), 'accent'], [t('invite.switch'), () => { if (token || canEnter(room)) sessionStorage.setItem('pm_in', room); location.href = url; }], [t('invite.later'), () => {}]]
         : [[t('common.join'), () => { location.href = url; }, 'accent'], [t('invite.later'), () => {}]],
     });
   });
   function leaveRoom() {
+    sessionStorage.removeItem('pm_in');
     socket.emit('leave-room');
     teardownCall(true); S.joined = false;
     setTimeout(() => socket.disconnect(), 50);
@@ -1207,9 +1282,9 @@
     $('#favicon').href = c.toDataURL('image/png');
   }
   function updateTabBadge() {
-    if (!S.me) return;
+    if (!S.me) { if (S.meets?.length) { const p = meetPings(); document.title = p ? `(${p}) PolyMeet` : 'PolyMeet'; drawFavicon(p); } return; }
     if (!document.hidden && chatVisible()) S.unseenHere = 0;
-    const n = unreadTotal();
+    const n = unreadTotal() + meetPings();
     const waiting = amMod() ? S.lobby.length : 0;
     const base = `${S.room?.title || t('room.untitled')} · PolyMeet`;
     document.title = (waiting ? `🔔 ${t('lobby.titleWaiting', { n: waiting })} · ` : '') + (n ? `(${n}) ${base}` : base);
@@ -1454,8 +1529,16 @@
   function sendText(text, mentions) {
     const to = sendTarget();
     const m = baseMsg({ type: 'text', text, mentions });
-    socket.timeout(15000).emit('chat', { type: 'text', text, replyTo: m.replyTo, cid: m.cid, mentions, to: to === 'group' ? null : to }, (err, res) => {
-      if (err) return failMsg(m, 'timeout');
+    m.to = to === 'group' ? null : to;
+    pushText(m);
+  }
+  // mất kết nối thì tin nằm chờ, vào lại phòng sẽ tự gửi bù
+  function pushText(m) {
+    if (!socket.connected || !S.joined) return;
+    const via = socket.id;
+    socket.timeout(15000).emit('chat', { type: 'text', text: m.text, replyTo: m.replyTo, cid: m.cid, mentions: m.mentions, to: m.to }, (err, res) => {
+      if (!S.pending.has(m.cid)) return;
+      if (err) { if (socket.connected && socket.id === via && S.joined) failMsg(m, 'timeout'); return; }
       if (res?.error) failMsg(m, res.error);
     });
   }
@@ -1667,12 +1750,17 @@
     window.PMDoc?.close();
     window.PMAnn.open(annCtx, m);
   }
-  // sửa chung Word / Excel
+  // sửa chung Word / Excel: sửa đổi làm lúc mất mạng được giữ lại, vào lại phòng thì gửi bù
+  const docCtx = Object.create(annCtx, { socket: { value: {
+    emit: (ev, ...a) => { if (/^doc-(cells|blocks|sheet)$/.test(ev) && !(socket.connected && S.joined)) return void docQueue.push([ev, ...a]); socket.emit(ev, ...a); },
+    timeout: (n) => socket.timeout(n),
+  } } });
   function openDoc(m) {
     if (!m || m.pending || m.deleted || !window.PMDoc) return;
     window.PMAnn?.close?.();
     closeDrawers();
-    window.PMDoc.open(annCtx, m);
+    docQueue.length = 0;
+    window.PMDoc.open(docCtx, m);
   }
   socket.on('doc-viewers', (p) => window.PMDoc?.event('viewers', p.msgId, p));
   socket.on('doc-cells', (p) => window.PMDoc?.event('cells', p.msgId, p));

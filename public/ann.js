@@ -30,8 +30,10 @@
   let pdfLib = null;
   async function loadPdfLib() {
     if (!pdfLib) {
-      pdfLib = await import('/vendor/pdfjs/pdf.min.mjs');
-      pdfLib.GlobalWorkerOptions.workerSrc = '/vendor/pdfjs/pdf.worker.min.mjs';
+      // bản tương thích của pdf.js: bản thường cần hàm mới mà Safari trên iPad/iPhone chưa có
+      await import('/pdf-compat.mjs');
+      pdfLib = await import('/vendor/pdfjs-legacy/pdf.min.mjs');
+      pdfLib.GlobalWorkerOptions.workerSrc = '/pdf-worker.mjs';
     }
     return pdfLib;
   }
@@ -149,14 +151,14 @@
       h('div', { class: 'an-side-head' }, h('b', {}, t('ann.notes')), countEls[1], h('button', { class: 'icon-btn sm', html: icon('x'), onclick: () => toggleSide(false) })),
       h('div', { class: 'an-filter' }, ...filterBtns),
       h('p', { class: 'hint' }, t(canEdit ? 'ann.notesHint' : 'ann.readOnly')), sideList);
-    const marginBtn = h('button', { class: `btn sm hide-xs${E.margin ? ' on' : ''}`, title: t('ann.marginHint'), onclick: () => { E.margin = !E.margin; marginBtn.classList.toggle('on', E.margin); layoutCards(); } }, '🗒️ ', t('ann.margin'));
+    const marginBtn = h('button', { class: `btn sm hide-xs${E.margin ? ' on' : ''}`, title: t('ann.marginHint'), onclick: () => { E.margin = !E.margin; marginBtn.classList.toggle('on', E.margin); layoutCards(); } }, '🗒️ ', h('span', { class: 'lbl' }, t('ann.margin')));
     const aiBtn = pdf && canEdit ? h('button', { class: 'btn sm ai', title: t('ann.aiHint'), onclick: () => aiReview() }, '✨ ', h('span', { class: 'hide-xs' }, t('ann.ai'))) : '';
-    const reviseBtn = pdf && ctx.canClear(m) ? h('button', { class: 'btn sm hide-xs', title: t('ann.reviseHint'), onclick: () => revise() }, '📄 ', t('ann.revise')) : '';
+    const reviseBtn = pdf && ctx.canClear(m) ? h('button', { class: 'btn sm hide-xs', title: t('ann.reviseHint'), onclick: () => revise() }, '📄 ', h('span', { class: 'lbl' }, t('ann.revise'))) : '';
     const aiBar = h('div', { class: 'an-aibar glass hidden' }, h('span', { class: 'spin' }), h('span', {}, ''));
     // khung chat nhóm bên phải để vừa thảo luận vừa sửa (máy tính; bật/tắt, kéo mép để chỉnh độ rộng)
-    const chatOn = () => localStorage.getItem('pm.wb-chat') !== '0';
+    const chatOn = () => (localStorage.getItem('pm.wb-chat') ?? (innerWidth < 1000 ? '0' : '1')) !== '0'; // iPad dọc: mặc định ẩn để đủ chỗ
     const setChat = (on) => { document.body.classList.toggle('wb-chat', on); chatBtn.classList.toggle('on', on); localStorage.setItem('pm.wb-chat', on ? '1' : '0'); setTimeout(() => dispatchEvent(new Event('resize')), 30); };
-    const chatBtn = h('button', { class: `btn sm hide-xs${chatOn() ? ' on' : ''}`, title: t('ann.chatHint'), onclick: () => setChat(!document.body.classList.contains('wb-chat')) }, h('span', { html: icon('chat') }), t('ann.chat'));
+    const chatBtn = h('button', { class: `btn sm hide-xs${chatOn() ? ' on' : ''}`, title: t('ann.chatHint'), onclick: () => setChat(!document.body.classList.contains('wb-chat')) }, h('span', { html: icon('chat') }), h('span', { class: 'lbl' }, t('ann.chat')));
     document.body.classList.toggle('wb-chat', chatOn());
     const presentBtn = h('button', { class: 'btn sm', title: t('ann.presentHint'), onclick: () => setPresenting(!E.presenting) }, '📡 ', h('span', { class: 'hide-xs' }, t('ann.present')));
 
@@ -167,7 +169,7 @@
         h('div', { class: 'an-actions' },
           aiBtn, reviseBtn, chatBtn, presentBtn, marginBtn,
           h('button', { class: 'btn sm', onclick: () => toggleSide() }, '💬 ', h('span', { class: 'hide-xs' }, t('ann.notes')), ' ', countEls[0]),
-          h('button', { class: 'btn sm hide-xs', title: t(pdf ? 'ann.print' : 'ann.download'), onclick: pdf ? printExport : download }, h('span', { html: icon('download') }), t(pdf ? 'ann.print' : 'ann.download')),
+          h('button', { class: 'btn sm hide-xs', title: t(pdf ? 'ann.print' : 'ann.download'), onclick: pdf ? printExport : download }, h('span', { html: icon('download') }), h('span', { class: 'lbl' }, t(pdf ? 'ann.print' : 'ann.download'))),
           h('button', { class: 'btn sm accent', title: t('ann.summaryHint'), onclick: sendSummary }, h('span', { html: icon('send') }), h('span', { class: 'hide-xs' }, t('ann.summary'))),
           h('button', { class: 'icon-btn', title: t('ann.minimize'), html: icon('minus'), onclick: () => setMini(true) }),
           h('button', { class: 'icon-btn', title: t('common.close'), html: icon('x'), onclick: close }))),
@@ -247,7 +249,9 @@
     view.addEventListener('pointerdown', onDown);
     view.addEventListener('pointermove', onMove);
     view.addEventListener('pointerup', onUp);
-    view.addEventListener('pointercancel', onUp);
+    view.addEventListener('pointercancel', (e) => { E.tap = null; cancelDraw(); onUp(e); });
+    // màn hình chạm: chặn chuột giả lập sau khi chạm, nếu không ô nhập vừa mở sẽ mất con trỏ và tự đóng
+    view.addEventListener('touchend', (e) => { if (E?.editing && !e.target.closest?.('.an-input, .an-card, button')) e.preventDefault(); }, { passive: false });
     view.addEventListener('pointerleave', () => sendLive('cursor', { x: -1e4, y: -1e4 }, true));
     view.addEventListener('wheel', (e) => {
       if (e.target.closest('.an-card, .an-follow')) return;
@@ -359,11 +363,12 @@
         const r = view.getBoundingClientRect();
         const y0 = -E.ty / E.scale, y1 = y0 + r.height / E.scale, span = r.height / E.scale;
         const dpr = Math.min(devicePixelRatio || 1, 2);
-        const want = Math.min(3, Math.max(0.5, Math.ceil(E.scale * dpr * 4) / 4));
+        const sharp = Math.min(3, Math.max(0.5, Math.ceil(E.scale * dpr * 4) / 4));
         for (const p of E.pages) {
           if (E !== session) return;
           const near = p.y + p.h > y0 - span && p.y < y1 + span;
           if (!near) { if (p.res && (p.y + p.h < y0 - span * 4 || p.y > y1 + span * 4)) { p.cv.width = 0; p.cv.height = 0; p.res = 0; } continue; }
+          const want = Math.min(sharp, Math.sqrt(12e6 / (p.w * p.h))); // iPad không vẽ được canvas quá lớn (trang sẽ trắng)
           if (p.res && Math.abs(p.res - want) < 0.26) continue;
           const vp = p.pg.getViewport({ scale: (p.w / p.vw) * want });
           const cv = document.createElement('canvas');
@@ -378,12 +383,16 @@
 
     // ---------- vẽ / chọn ----------
     function onDown(e) {
-      if (!E.W || E.editing) return;
+      if (!E.W) return;
       if (e.target.closest('.an-card, .an-follow, .an-input')) return;
-      view.setPointerCapture(e.pointerId);
+      if (E.editing) { E.editing.finish(); return; } // iPad: chạm ra ngoài không tự rời ô nhập
+      // Apple Pencil: bỏ qua lòng bàn tay tì lên màn hình
+      if (e.pointerType === 'pen') { E.penAt = Date.now(); if (E.ptrs.size && !E.pen) { E.ptrs.clear(); E.pinch = null; E.pan = null; cancelDraw(); } E.pen = true; }
+      else if (e.pointerType === 'touch' && (E.pen || Date.now() - (E.penAt || 0) < 500)) return;
+      try { view.setPointerCapture(e.pointerId); } catch { /* con trỏ đã nhấc */ }
       E.ptrs.set(e.pointerId, { x: e.clientX, y: e.clientY });
       if (E.ptrs.size === 2) { // 2 ngón: kéo & phóng to
-        cancelDraw(); userMoved();
+        cancelDraw(); userMoved(); E.tap = null; E.erasing = false; E.laser = false; E.pan = null;
         const [a, b] = [...E.ptrs.values()];
         E.pinch = { d: Math.hypot(a.x - b.x, a.y - b.y), mx: (a.x + b.x) / 2, my: (a.y + b.y) / 2 };
         return;
@@ -392,7 +401,11 @@
       const tool = E.space || e.button === 1 ? 'pan' : E.tool;
       if (tool === 'pan') { userMoved(); E.pan = { x: e.clientX, y: e.clientY, tx: E.tx, ty: E.ty }; view.classList.add('grabbing'); return; }
       if (tool === 'eraser') { E.erasing = true; E.eraseLast = null; erase(e); return; }
-      if (tool === 'text' || tool === 'pin') { e.preventDefault(); return askText(tool, p, e); }
+      if (tool === 'text' || tool === 'pin') {
+        e.preventDefault();
+        if (e.pointerType === 'mouse') return askText(tool, p, e);
+        E.tap = { tool, p, at: { clientX: e.clientX, clientY: e.clientY } }; return; // chạm: mở khi nhấc tay để bàn phím iPad hiện ra
+      }
       if (tool === 'laser') { E.laser = true; laserDot(p, ctx.S.me?.color || '#ff3b30'); sendLive('laser', p, true); return; }
       const w = NOTE_TOOLS.has(tool) ? 2.4 / E.scale : px() * (tool === 'hl' ? 4 : 1);
       E.draw = { tool, color: E.color, w, pts: [r1(p.x), r1(p.y), r1(p.x), r1(p.y)], n: '…' };
@@ -400,6 +413,7 @@
     }
     function onMove(e) {
       if (!E.W) return;
+      if (E.ptrs.size && !E.ptrs.has(e.pointerId)) return; // lòng bàn tay / ngón thừa
       if (E.ptrs.has(e.pointerId)) E.ptrs.set(e.pointerId, { x: e.clientX, y: e.clientY });
       if (E.pinch && E.ptrs.size === 2) {
         const [a, b] = [...E.ptrs.values()];
@@ -434,11 +448,13 @@
       sendLive('cursor', p);
     }
     function onUp(e) {
-      E.ptrs.delete(e.pointerId);
+      if (!E.ptrs.delete(e.pointerId)) return;
+      if (e.pointerType === 'pen') { E.pen = false; E.penAt = Date.now(); }
       if (E.pinch) { if (E.ptrs.size < 2) E.pinch = null; return; }
       if (E.pan) { E.pan = null; view.classList.remove('grabbing'); return; }
       E.erasing = false;
       if (E.laser) { E.laser = false; return; }
+      if (E.tap) { const k = E.tap; E.tap = null; return askText(k.tool, k.p, k.at); }
       const d = E.draw; E.draw = null;
       if (!d) return;
       const big = d.tool === 'pen' || d.tool === 'hl' || Math.hypot(d.pts[2] - d.pts[0], d.pts[3] - d.pts[1]) * E.scale > 6;
@@ -467,9 +483,11 @@
         style: `left:${Math.max(8, Math.min(e.clientX - r.left, r.width - 290))}px;top:${Math.max(8, Math.min(e.clientY - r.top, r.height - 90))}px;--c:${E.color}` });
       view.append(inp);
       E.editing = inp;
-      setTimeout(() => inp.focus(), 0);
+      inp.focus({ preventScroll: true }); setTimeout(() => { if (document.activeElement !== inp) inp.focus({ preventScroll: true }); }, 0);
+      const openedAt = Date.now();
+      inp.finish = () => done(true);
       const done = (ok) => {
-        if (E.editing !== inp) return;
+        if (E?.editing !== inp) return;
         E.editing = null; inp.remove();
         const text = inp.value.trim();
         if (!ok || !text) { if (draft) { clearDraft('me'); sendLive('end', {}, true); } return; }
@@ -478,7 +496,7 @@
         if (NOTE_TOOLS.has(tool) && (!E.margin || narrow())) toggleSide(true);
       };
       inp.addEventListener('keydown', (ev) => { ev.stopPropagation(); if (ev.key === 'Enter' && !ev.shiftKey) { ev.preventDefault(); done(true); } if (ev.key === 'Escape') done(false); });
-      inp.addEventListener('blur', () => done(true));
+      inp.addEventListener('blur', () => { if (!inp.value.trim() && Date.now() - openedAt < 400) return; done(true); });
     }
     // ===== Cục tẩy: nét vẽ tay bị cắt đúng đoạn đi qua, hình khác bị xóa khi chạm =====
     const ERASE_PX = [10, 20, 40]; // bán kính trên màn hình theo 3 cỡ
@@ -958,6 +976,12 @@ ${notes.length ? `<table><thead><tr><th>#</th><th>${esc(t('ann.cPage'))}</th><th
     document.body.classList.remove('annot-open', 'wb-chat', 'annot-mini');
     E = null;
   }
+  // kết nối lại: đăng ký nhận nét vẽ của phòng trở lại, giữ nguyên trang và mức phóng đang xem
+  function rejoin() {
+    if (!E) return;
+    const s = E;
+    s.ctx.socket.emit('ann-open', { msgId: s.m.id }, (r) => { if (E === s && !r?.error && s.W) s.renderShapes(); });
+  }
   function event(type, msgId, payload) {
     if (!E || E.m.id !== msgId) return;
     if (type === 'added' || type === 'deleted' || type === 'tr' || type === 'updated') E.renderShapes();
@@ -1012,5 +1036,5 @@ ${notes.length ? `<table><thead><tr><th>#</th><th>${esc(t('ann.cPage'))}</th><th
       }
     }
   }
-  window.PMAnn = { svg, open, close, event, compare, canOpen, isPdf, current: () => E?.m.id || null };
+  window.PMAnn = { rejoin, svg, open, close, event, compare, canOpen, isPdf, current: () => E?.m.id || null };
 })();

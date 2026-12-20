@@ -38,7 +38,7 @@ for (const d of [UPLOAD_DIR, ROOMS_DIR, I18N_DIR, HISTORY_DIR]) fs.mkdirSync(d, 
 const app = express();
 app.use(express.json({ limit: '64kb' }));
 const server = http.createServer(app);
-const io = new Server(server, { maxHttpBufferSize: 1e6 });
+const io = new Server(server, { maxHttpBufferSize: 1e6, pingInterval: 25e3, pingTimeout: 60e3 }); // tab chạy nền trả lời chậm: chờ lâu hơn trước khi coi là mất kết nối
 
 const ROOM_RE = /^[a-z0-9-]{4,40}$/;
 const rid = (n = 6) => crypto.randomBytes(n).toString('hex');
@@ -78,9 +78,48 @@ function restoreEssentials(r) {
   r.banned = [...new Set([...(ess.banned || []), ...(r.banned || [])])];
   essSaved.set(r.id, JSON.stringify(roomEssentials(r)));
 }
+// Nội dung chat + phiên họp đang diễn ra cũng được giữ trong kho bền vững (gộp 10 giây một lần),
+// để máy chủ khởi động lại thì mọi người vào lại vẫn thấy đủ tin nhắn.
+const CHAT_KEEP = 7 * 864e5;
+const keepChat = () => db.mode() === 'supabase' || process.env.PERSIST_CHAT === '1';
+const chatTimers = new Map();
+function chatSnapshot(r) {
+  let n = 600, snap, size;
+  do {
+    const messages = r.messages.slice(-n), ids = new Set(messages.map((m) => m.id));
+    snap = {
+      ts: Date.now(), messages, pins: r.pins || [], tasks: r.tasks || [], devices: r.devices || {},
+      annotations: Object.fromEntries(Object.entries(r.annotations || {}).filter(([k]) => ids.has(k))),
+      meeting: r.meeting ? { ...r.meeting, speech: r.meeting.speech.slice(-2000) } : null,
+    };
+    size = JSON.stringify(snap).length; n = Math.floor(n / 2);
+  } while (size > 3e6 && n > 20);
+  return snap;
+}
+async function flushChat(r) {
+  clearTimeout(chatTimers.get(r.id)); chatTimers.delete(r.id);
+  if (rooms.get(r.id) !== r) return;
+  await db.set(`chat:${r.id}`, chatSnapshot(r)).catch((e) => console.log('Lưu chat phòng lỗi:', String(e.message).slice(0, 120)));
+}
+function saveChat(r) {
+  if (!keepChat() || chatTimers.has(r.id) || (!r.messages.length && !r.meeting)) return;
+  chatTimers.set(r.id, setTimeout(() => flushChat(r), 10e3));
+}
+function restoreChat(r) {
+  const c = keepChat() && db.get(`chat:${r.id}`);
+  if (!c || !Array.isArray(c.messages) || Date.now() - c.ts > CHAT_KEEP) return;
+  Object.assign(r, structuredClone({ messages: c.messages, pins: c.pins || [], tasks: c.tasks || [], devices: c.devices || {}, annotations: c.annotations || {}, meeting: c.meeting || null }));
+  if (r.meeting) setImmediate(() => { if (!rt(r.id).users.size) scheduleEnd(r, MEETING_GRACE); armMeetingClock(r); });
+}
+/** Phòng chưa có trong bộ nhớ (vừa khởi động lại): đọc bản mới nhất từ kho bền vững trước khi dựng lại */
+async function loadRoom(id) {
+  id = String(id || '');
+  if (!rooms.has(id) && signedId(id)) await db.refresh(['room:', 'chat:']);
+  return getRoom(id);
+}
 function saveRoom(r) {
   clearTimeout(saveTimers.get(r.id));
-  if (rooms.get(r.id) === r) saveEssentials(r);
+  if (rooms.get(r.id) === r) { saveEssentials(r); saveChat(r); }
   saveTimers.set(r.id, setTimeout(() => { if (rooms.get(r.id) === r) fs.writeFile(path.join(ROOMS_DIR, `${r.id}.json`), JSON.stringify(r), () => {}); }, 800)); // phòng đã xoá thì không ghi lại
 }
 // Mã phòng tự ký (HMAC) để link mời vẫn dùng được kể cả khi máy chủ khởi động lại và mất dữ liệu
@@ -113,7 +152,7 @@ function createRoom() {
 function getRoom(id) {
   id = String(id || '');
   let r = rooms.get(id);
-  if (!r && signedId(id)) { r = newRoom(id); restoreEssentials(r); rooms.set(id, r); saveRoom(r); }
+  if (!r && signedId(id)) { r = newRoom(id); restoreEssentials(r); restoreChat(r); rooms.set(id, r); saveRoom(r); }
   if (r) { r.settings = { ...DEFAULT_SETTINGS, ...r.settings }; r.annotations ||= {}; r.devices ||= {}; r.tasks ||= []; }
   return r;
 }
@@ -149,6 +188,8 @@ app.use('/uploads', express.static(UPLOAD_DIR, {
 
 // pdf.js (Mozilla) để mở PDF trên bảng trắng ngay trong trình duyệt
 app.use('/vendor/pdfjs', express.static(path.join(__dirname, 'node_modules', 'pdfjs-dist', 'build'), { maxAge: '7d' }));
+// bản tương thích: iPad/iPhone và trình duyệt cũ chưa có các hàm JavaScript mới mà bản thường cần
+app.use('/vendor/pdfjs-legacy', express.static(path.join(__dirname, 'node_modules', 'pdfjs-dist', 'legacy', 'build'), { maxAge: '7d' }));
 app.use('/vendor/pdfjs/cmaps', express.static(path.join(__dirname, 'node_modules', 'pdfjs-dist', 'cmaps'), { maxAge: '7d' }));
 app.use('/vendor/pdfjs/fonts', express.static(path.join(__dirname, 'node_modules', 'pdfjs-dist', 'standard_fonts'), { maxAge: '7d' }));
 app.use('/vendor/pdfjs/wasm', express.static(path.join(__dirname, 'node_modules', 'pdfjs-dist', 'wasm'), { maxAge: '7d' }));
@@ -274,13 +315,15 @@ setInterval(async () => {
 
 app.get('/healthz', (_req, res) => res.type('text/plain').send('ok'));
 app.get('/api/config', (_req, res) => res.json({ languages: LANG_NAMES, maxFileMb: MAX_FILE_MB, translate: providers, tts: tts.provider, minutes: minutes.available(), mail: !!minutes.mailProvider(), zalo: zalo.available('invite') }));
-app.post('/api/rooms', (_req, res) => {
+app.post('/api/rooms', (req, res) => {
+  // chỉ tạo cuộc họp từ trang gốc, không tạo từ bên trong một link họp
+  if (/^https?:\/\/[^/]+\/r\//.test(req.headers.referer || '')) return res.status(403).json({ error: 'home_only' });
   const cap = adminSettings().maxRooms;
   if (cap > 0 && [...rooms.values()].filter((r) => r.meeting).length >= cap) return res.status(429).json({ error: 'Đã đạt số phòng họp tối đa, thử lại sau' });
   res.json(createRoom());
 });
-app.get('/api/rooms/:id', (req, res) => {
-  const r = getRoom(req.params.id);
+app.get('/api/rooms/:id', async (req, res) => {
+  const r = await loadRoom(req.params.id);
   if (!r) return res.status(404).json({ error: 'notfound' });
   res.json({ id: r.id, title: r.title });
 });
@@ -639,7 +682,7 @@ app.post('/api/admin/meeting/:id/:action', adminOnly, (req, res) => {
 // ---------- Quản lý từng phòng / cuộc họp ----------
 const ADMIN_ACTOR = { id: null, name: 'Quản trị viên', role: 'host', admin: true };
 function roomSummary(r) {
-  const R = rt(r.id), m = r.meeting, users = [...R.users.values()];
+  const R = rt(r.id), m = r.meeting, users = activeUsers(R);
   const lastMsg = r.messages.length ? r.messages[r.messages.length - 1].ts : 0;
   return {
     id: r.id, title: r.title || '', createdAt: r.createdAt || 0, live: !!m,
@@ -687,7 +730,7 @@ app.get('/api/admin/room/:id', adminOnly, (req, res) => {
   const msgs = (m ? r.messages.filter((x) => x.ts >= m.startedAt) : r.messages).slice(-300);
   res.json({
     now: Date.now(), summary: roomSummary(r), link: meetingLink(r), settings: r.settings, spotlight: r.spotlight || null,
-    users: [...R.users.values()].map((u) => ({
+    users: activeUsers(R).map((u) => ({
       id: u.id, uid: u.uid, name: u.name, lang: u.lang, role: u.role, color: u.color, mic: !!u.mic, cam: !!u.cam, screen: !!u.screen,
       hand: !!u.hand, inCall: !!u.inCall, micLocked: !!u.micLocked, joinedAt: u.joinedAt || 0, did: u.did || '', ip: u.ip || '',
     })),
@@ -777,6 +820,7 @@ app.post('/api/admin/room/:id/delete', adminOnly, (req, res) => {
   for (const wid of R.waiting.keys()) io.to(wid).emit('denied', { by: ADMIN_ACTOR.name });
   setTimeout(() => { for (const sid of [...R.users.keys(), ...R.waiting.keys()]) io.sockets.sockets.get(sid)?.disconnect(true); runtime.delete(r.id); }, 1500);
   rooms.delete(r.id); essSaved.delete(r.id); db.set(`room:${r.id}`, null).catch(() => {});
+  clearTimeout(chatTimers.get(r.id)); chatTimers.delete(r.id); db.set(`chat:${r.id}`, null).catch(() => {});
   clearTimeout(saveTimers.get(r.id));
   fs.unlink(path.join(ROOMS_DIR, `${r.id}.json`), () => {});
   res.json({ ok: true });
@@ -967,7 +1011,11 @@ function endMeeting(r) {
   clearTimeout(endTimers.get(r.id)); endTimers.delete(r.id);
   const m = r.meeting;
   if (!m) return;
+  const dids = roomDids(r);
   r.meeting = null; saveRoom(r);
+  for (const u of [...rt(r.id).users.values()]) if (u.away) removeAway(r, u);
+  rt(r.id).pings?.clear();
+  for (const d of dids) pushMine(d);
   const messages = r.messages.filter((x) => x.ts >= m.startedAt);
   const a = { ...m, roomId: r.id, title: r.title, endedAt: Date.now(), messages, minutes: m.minutes || {} };
   if (!messages.some((x) => x.type !== 'system') && !m.speech.length) {
@@ -1062,7 +1110,7 @@ function liveMeetings() {
   for (const r of rooms.values()) {
     const m = r.meeting; if (!m) continue;
     const R = rt(r.id);
-    const users = [...R.users.values()];
+    const users = activeUsers(R);
     out.push({
       id: r.id, title: r.title || '', startedAt: m.startedAt, endsAt: m.endsAt || 0, limitMin: m.limitMin || 0,
       count: users.length, inCall: users.filter((u) => u.inCall).length, waiting: R.waiting.size,
@@ -1078,9 +1126,9 @@ function liveMeetings() {
 // =================== Realtime ===================
 const isMod = (u) => u && (u.role === 'host' || u.role === 'cohost');
 const publicRoom = (r) => ({ title: r.title, settings: r.settings, pins: r.pins, spotlight: r.spotlight || null });
-const strip = (u) => { const { token, did, ip, ...rest } = u; void token; void did; void ip; return rest; };
+const strip = (u) => { const { token, did, ip, visible, awaySince, ...rest } = u; void token; void did; void ip; void visible; void awaySince; return rest; };
 const DID_RE = /^[a-f0-9]{24}$/;
-const REJOIN_GRACE = 90e3; // tải lại trang / rớt mạng trong 90 giây: vào lại ngay; lâu hơn hoặc bấm Rời phòng: phải được duyệt
+const REJOIN_GRACE = 12 * 3600e3; // mất kết nối (chuyển ứng dụng, khóa màn hình, rớt mạng): vào lại ngay; chỉ bấm Rời phòng mới phải được duyệt lại
 const ANN_TOOLS = new Set(['pen', 'hl', 'line', 'arrow', 'rect', 'ellipse', 'text', 'pin', 'area', 'fix']);
 const annFilling = new Set(); // bản dịch bù đang chạy
 // ---------- Sửa chung file Word / Excel ----------
@@ -1148,6 +1196,93 @@ const isAnnFile = (f) => !!f && (/^image\//.test(f.mime || '') || /pdf/.test(f.m
 const devices = new Map(); // did -> { name, sockets:Set }
 const online = (did) => !!devices.get(did)?.sockets.size;
 
+// ---------- Giữ chỗ khi tạm mất kết nối ----------
+// Chuyển sang ứng dụng khác / khóa màn hình iPad làm trình duyệt ngắt kết nối. Người đó vẫn ở trong cuộc họp
+// với trạng thái "tạm vắng"; quá AWAY_GRACE mà không quay lại thì mới tính là đã rời.
+const AWAY_GRACE = Number(process.env.AWAY_GRACE_SEC || 600) * 1000;
+const AWAY_ALONE_MAX = 2 * 3600e3; // phòng không còn ai khác: giữ tối đa 2 giờ cho người đang họp ở phòng khác
+const awayTimers = new Map(); // socket id cũ -> timeout
+const activeUsers = (R) => [...R.users.values()].filter((u) => !u.away);
+const roomDids = (r) => new Set([...rt(r.id).users.values()].map((u) => u.did).filter(Boolean));
+function systemMsg(r, kind, who) {
+  const m = { id: rid(), type: 'system', kind, name: who, ts: Date.now() };
+  r.messages.push(m);
+  if (r.messages.length > 1000) r.messages.shift();
+  saveRoom(r);
+  io.to(r.id).emit('chat', m);
+}
+function removeAway(r, u, announce) {
+  clearTimeout(awayTimers.get(u.id)); awayTimers.delete(u.id);
+  const R = rt(r.id);
+  if (R.users.get(u.id) !== u) return;
+  R.users.delete(u.id);
+  io.to(r.id).emit('user-left', { id: u.id });
+  if (announce) {
+    systemMsg(r, 'leave', u.name);
+    if (u.did) R.pings?.delete(u.did);
+    if (!R.users.size) scheduleEnd(r, 20e3);
+  }
+  touchRoom(r); if (u.did) pushMine(u.did);
+}
+const inOtherRoom = (did, roomId) => [...runtime].some(([id, R]) => id !== roomId && [...R.users.values()].some((u) => u.did === did && !u.away));
+function armAway(r, u) {
+  clearTimeout(awayTimers.get(u.id));
+  awayTimers.set(u.id, setTimeout(() => {
+    awayTimers.delete(u.id);
+    if (rooms.get(r.id) !== r || rt(r.id).users.get(u.id) !== u) return;
+    // đang ở cuộc họp khác: vẫn tính là tham gia cuộc họp này
+    const keep = u.did && r.meeting && inOtherRoom(u.did, r.id) && (activeUsers(rt(r.id)).length || Date.now() - u.awaySince < AWAY_ALONE_MAX);
+    if (keep) armAway(r, u); else removeAway(r, u, true);
+  }, AWAY_GRACE));
+}
+
+// ---------- Các cuộc họp tôi đang tham gia + báo khi được nhắc tên ----------
+function myRooms(did) {
+  const out = [];
+  for (const r of rooms.values()) {
+    const R = runtime.get(r.id); if (!R || !r.meeting) continue;
+    const mine = [...R.users.values()].filter((u) => u.did === did); if (!mine.length) continue;
+    const p = R.pings?.get(did);
+    out.push({ id: r.id, title: r.title || '', host: mine.some((u) => u.role === 'host'), live: mine.some((u) => !u.away),
+      count: new Set(activeUsers(R).map((u) => u.uid)).size, startedAt: r.meeting.startedAt, n: p?.n || 0, by: p?.by || '', kind: p?.kind || '' });
+  }
+  return out.sort((a, b) => a.startedAt - b.startedAt);
+}
+const mineTimers = new Map();
+function pushMine(did) {
+  if (!did || mineTimers.has(did) || !online(did)) return;
+  mineTimers.set(did, setTimeout(() => {
+    mineTimers.delete(did);
+    const d = devices.get(did); if (!d) return;
+    const list = myRooms(did);
+    for (const sid of d.sockets) io.to(sid).emit('my-rooms', list);
+  }, 120));
+}
+const touchRoom = (r) => { for (const d of roomDids(r)) pushMine(d); };
+/** Có gọi đúng tên không: tên một chữ ngắn (An, Lan…) dễ trùng chữ thường nên chỉ tính khi có @ */
+function namesIn(text, name) {
+  const s = String(text || ''), n = String(name || '').trim();
+  if (!s || n.length < 2) return false;
+  if (s.toLowerCase().includes(`@${n.toLowerCase()}`)) return true;
+  const multi = /\s/.test(n);
+  if (!multi && n.length < 4) return false;
+  return new RegExp(`(^|[^\\p{L}\\p{N}])${n.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}($|[^\\p{L}\\p{N}])`, multi ? 'iu' : 'u').test(s);
+}
+function notifyMention(r, from, { text = '', mentions = [], dm = null }) {
+  const R = rt(r.id), seen = new Set();
+  for (const u of R.users.values()) {
+    if (!u.did || u.uid === from.uid || u.did === from.did || seen.has(u.did)) continue;
+    const kind = dm ? (dm.includes(u.uid) ? 'dm' : null) : mentions.includes(u.uid) || mentions.includes('*') || namesIn(text, u.name) ? 'name' : null;
+    if (!kind) continue;
+    seen.add(u.did);
+    // đang nhìn vào phòng này rồi thì không cần báo
+    if ([...R.users.values()].some((x) => x.did === u.did && !x.away && x.visible)) continue;
+    const pings = (R.pings ||= new Map());
+    pings.set(u.did, { n: (pings.get(u.did)?.n || 0) + 1, by: from.name, kind });
+    pushMine(u.did);
+  }
+}
+
 function targetLangs(roomId, exclude, onlyUids) {
   const set = new Set();
   for (const u of rt(roomId).users.values()) {
@@ -1199,7 +1334,7 @@ function modAction(r, actor, action, target, value) {
     case 'kick':
       if (protectedFrom(tu) || tu.id === actor.id) return false;
       if (tu.token) { r.banned.push(tu.token); delete r.admitted[tu.token]; saveRoom(r); }
-      finish(tu.id, 'kicked');
+      if (tu.away) removeAway(r, tu); else finish(tu.id, 'kicked');
       io.to(roomId).emit('note', { kind: 'kicked', name: tu.name, by: actor.name });
       if (adminSettings().notify.kick) notifyMeetingEvent('kick', r, r.meeting || { startedAt: Date.now() }, `<p><b>${esc(tu.name)}</b> bị <b>${esc(actor.name)}</b> mời rời khỏi phòng.</p>`);
       return true;
@@ -1282,6 +1417,7 @@ function applyRoomSettings(r, by, patch = {}) {
   saveRoom(r);
   emitLobby(roomId);
   io.to(roomId).emit('room', { ...publicRoom(r), by, changed: Object.keys(patch) });
+  if ('title' in patch) touchRoom(r);
 }
 
 io.on('connection', (socket) => {
@@ -1296,6 +1432,23 @@ io.on('connection', (socket) => {
     const d = devices.get(did) || { name: '', sockets: new Set() };
     d.sockets.add(socket.id); if (name) d.name = clip(name, 40);
     devices.set(did, d);
+    socket.emit('my-rooms', myRooms(did));
+  });
+  // tab này đang được nhìn hay đang ẩn phía sau
+  socket.on('vis', ({ on } = {}) => {
+    if (!me) return;
+    me.visible = !!on;
+    if (me.visible && me.did && rt(roomId).pings?.delete(me.did)) pushMine(me.did);
+  });
+  // rời hẳn một cuộc họp khác mà mình không còn mở
+  socket.on('leave-other', ({ room: id } = {}) => {
+    const did = socket.data.did, r = did && rooms.get(String(id)); if (!r) return;
+    for (const u of [...rt(r.id).users.values()]) {
+      if (u.did !== did || !u.away) continue;
+      if (u.token && r.admitted[u.token]) r.admitted[u.token].left = true;
+      removeAway(r, u, true);
+    }
+    saveRoom(r);
   });
 
   // ---- Theo dõi ngầm (quản trị): chỉ đọc chat/phụ đề/danh sách, không hiện với người trong phòng ----
@@ -1322,10 +1475,13 @@ io.on('connection', (socket) => {
   });
   socket.on('admin-observe-stop', () => { if (observing) { socket.leave(observing); rt(observing).observers.delete(socket.id); observing = null; } });
 
-  socket.on('join', ({ room: id, name, lang, hostKey, guestToken, voice, tz } = {}, ack) => {
+  let joining = false;
+  socket.on('join', async ({ room: id, name, lang, hostKey, guestToken, voice, tz, prev, vis } = {}, ack) => {
     if (typeof ack !== 'function') return;
-    if (me) return ack({ error: 'already' });
-    const r = getRoom(id);
+    if (me || joining) return ack({ error: 'already' });
+    joining = true;
+    let r; try { r = await loadRoom(id); } finally { joining = false; }
+    if (!socket.connected) return;
     if (!r) return ack({ error: 'notfound' });
     const R = rt(id);
     name = clip(name, 40).trim() || 'Guest';
@@ -1344,7 +1500,7 @@ io.on('connection', (socket) => {
       }
       // Giới hạn số người mỗi phòng
       const cap = adminSettings().maxPerRoom;
-      if (cap > 0 && R.users.size >= cap) return ack({ error: 'full' });
+      if (cap > 0 && activeUsers(R).length >= cap && ![...R.users.values()].some((u) => u.away && u.token && u.token === guestToken)) return ack({ error: 'full' });
     }
 
     let role = null, token = null, rejoin = false;
@@ -1364,7 +1520,7 @@ io.on('connection', (socket) => {
         waitingIn = id;
         R.waiting.set(socket.id, { id: socket.id, name, lang, ts: Date.now(), rejoin, token: rejoin ? guestToken : null, did, ip: ipAddr });
         emitLobby(id);
-        const modsOnline = [...R.users.values()].some(isMod);
+        const modsOnline = activeUsers(R).some(isMod);
         return ack({ waiting: true, rejoin, title: r.title, modsOnline });
       }
       role = 'guest';
@@ -1379,20 +1535,32 @@ io.on('connection', (socket) => {
     room.annotations ||= {};
     // uid ổn định qua các lần kết nối lại (để nhận ra tin nhắn cũ của chính mình, giữ nguyên màu)
     const uid = role === 'host' ? 'host' : sha(token).slice(0, 12);
+    // quay lại sau khi tạm mất kết nối: nhận lại đúng chỗ cũ, không báo "rời phòng / vào phòng"
+    let back = null;
+    for (const g of [...R.users.values()]) {
+      if (g.uid !== uid || (g.did && did && g.did !== did)) continue;
+      if (g.away) { back = g; removeAway(r, g); }
+      else if (prev && g.id === prev && g.did === did) { // kết nối cũ đã chết nhưng máy chủ chưa kịp biết
+        back = g; R.users.delete(g.id); io.to(id).emit('user-left', { id: g.id });
+        io.sockets.sockets.get(g.id)?.disconnect(true);
+      }
+    }
     const session = rid(16);
     tokens.set(session, { sid: socket.id, roomId: id, uid });
     socket.data.session = session;
     me = {
       id: socket.id, uid, did, name, lang, role, token, voice: voice === 'm' ? 'm' : 'f',
       color: COLORS[parseInt(sha(uid).slice(0, 6), 16) % COLORS.length],
-      mic: false, cam: false, hand: false, screen: false, inCall: false, micLocked: R.hostMuted.has(uid), joinedAt: Date.now(), ip: ipAddr,
+      mic: false, cam: false, hand: false, screen: false, inCall: false, micLocked: R.hostMuted.has(uid), joinedAt: back?.joinedAt || Date.now(), ip: ipAddr, away: false, visible: vis !== false,
     };
     R.users.set(socket.id, me);
     socket.join(roomId);
     const ms = meetingJoin(r, me, tz);
     socket.to(roomId).emit('user-joined', strip(me));
-    pushSystem('join', me.name);
-    const msgs = r.messages.filter((m) => canSee(m, me)).slice(-300);
+    if (!back) systemMsg(r, 'join', me.name);
+    if (me.visible && did) R.pings?.delete(did);
+    touchRoom(r);
+    const msgs = r.messages.filter((m) => canSee(m, me)).slice(-600);
     const ann = {};
     for (const m of msgs) if (r.annotations[m.id]?.length) ann[m.id] = r.annotations[m.id];
     ack({
@@ -1403,7 +1571,7 @@ io.on('connection', (socket) => {
       meeting: { id: ms.id, startedAt: ms.startedAt, endsAt: ms.endsAt || 0, limitMin: ms.limitMin || 0, mkey: mkeyFor(ms.id, uid), minutes: !!minutes.available(), mail: !!minutes.mailProvider(), zalo: zalo.available('task') },
       tasks: r.tasks || [],
       // vào trễ: cuộc họp đã bắt đầu hơn 2 phút và đã có trao đổi -> gợi ý tóm tắt
-      late: minutes.available() && me.joinedAt - ms.startedAt > 120e3 && minutes.timeline(ms, r.messages).filter((l) => l.ts < me.joinedAt).length >= 3 ? Math.round((me.joinedAt - ms.startedAt) / 60e3) : 0,
+      late: !back && minutes.available() && me.joinedAt - ms.startedAt > 120e3 && minutes.timeline(ms, r.messages).filter((l) => l.ts < me.joinedAt).length >= 3 ? Math.round((me.joinedAt - ms.startedAt) / 60e3) : 0,
       lobby: isMod(me) ? [...R.waiting.values()].map(({ id: wid, name: n, lang: l, ts, rejoin: rj }) => ({ id: wid, name: n, lang: l, ts, rejoin: rj })) : [],
     });
   });
@@ -1484,10 +1652,13 @@ io.on('connection', (socket) => {
   socket.on('chat', (msg = {}, ack) => {
     if (!me) return;
     const R = rt(roomId);
+    // tin gửi bù sau khi mất kết nối: máy chủ đã nhận rồi thì không đăng lần hai
+    const dup = msg.cid && room.messages.slice(-200).find((x) => x.cid === clip(msg.cid, 24) && x.uid === me.uid);
+    if (dup) return ack?.({ ok: true, id: dup.id });
     const type = msg.type === 'file' ? 'file' : 'text';
     let dm = null, toName = null;
     if (msg.to) {
-      const peer = [...R.users.values()].find((u) => u.uid === msg.to);
+      const peer = [...R.users.values()].sort((a, b) => !!a.away - !!b.away).find((u) => u.uid === msg.to);
       if (!peer || peer.uid === me.uid) return ack?.({ error: 'offline' });
       if (!room.settings.allowPrivate && !isMod(me) && !isMod(peer)) return ack?.({ error: 'noPrivate' });
       dm = [me.uid, peer.uid]; toName = peer.name;
@@ -1510,6 +1681,7 @@ io.on('connection', (socket) => {
     if (room.messages.length > 1000) room.messages.shift();
     emitFor(roomId, m, 'chat', m);
     ack?.({ ok: true, id: m.id });
+    notifyMention(room, me, m);
     if (m.text.trim()) {
       detectLang(m.text, m.lang).then((src) => {
         if (src !== m.lang && !m.deleted) { m.src = src; emitFor(roomId, m, 'chat-src', { id: m.id, src }); }
@@ -1898,6 +2070,7 @@ io.on('connection', (socket) => {
     if (!text) return;
     const payload = { from: me.id, name: me.name, color: me.color, srcLang: me.lang, voice: me.voice, seg: clip(seg, 40), final: !!final, v: Number(v) || 0 };
     io.to(roomId).emit('caption', { ...payload, text });
+    if (final) notifyMention(room, me, { text });
     if (final && room.meeting) { room.meeting.speech.push({ ts: Date.now(), name: me.name, uid: me.uid, lang: me.lang, text }); if (room.meeting.speech.length > 5000) room.meeting.speech.shift(); saveRoom(room); }
     const ctx = ctxFor(room);
     for (const to of targetLangs(roomId, me.lang)) {
@@ -2039,7 +2212,7 @@ io.on('connection', (socket) => {
     } catch (e) { console.log(`Lưu file sửa lỗi: ${String(e.message).slice(0, 200)}`); ack?.({ error: e.code || 'fail' }); }
   });
 
-  socket.on('disconnect', () => {
+  socket.on('disconnect', (reason) => {
     for (const msgId of docJoined) io.to(docRoom(msgId)).emit('doc-viewers', { msgId, viewers: docViewers(msgId) });
     leaveWaiting();
     if (observing) { rt(observing).observers.delete(socket.id); observing = null; }
@@ -2048,23 +2221,25 @@ io.on('connection', (socket) => {
     if (d) { d.sockets.delete(socket.id); if (!d.sockets.size) devices.delete(socket.data.did); }
     if (!me) return;
     const R = rt(roomId);
-    R.users.delete(socket.id);
+    const mine = R.users.get(socket.id) === me;
     for (const msgId of annOpen) io.to(annRoom(msgId)).emit('ann-viewers', { msgId, viewers: viewers(msgId) });
     if (me.token && room.admitted[me.token] && ![...R.users.values()].some((u) => u.token === me.token)) {
       room.admitted[me.token].leftAt = Date.now(); saveRoom(room);
     }
-    socket.to(roomId).emit('user-left', { id: socket.id });
-    pushSystem('leave', me.name);
+    if (!mine) return; // đã có kết nối mới thay thế, hoặc phòng đã đóng
+    // bị mời ra / cuộc họp đã kết thúc / bấm Rời phòng -> rời hẳn; còn lại là tạm mất kết nối -> giữ chỗ
+    if (!leftOnPurpose && reason !== 'server namespace disconnect' && room.meeting && rooms.get(roomId) === room) {
+      Object.assign(me, { away: true, awaySince: Date.now(), visible: false, inCall: false, mic: false, cam: false, screen: false, hand: false });
+      io.to(roomId).emit('user-updated', strip(me));
+      armAway(room, me); touchRoom(room);
+      return;
+    }
+    R.users.delete(socket.id);
+    io.to(roomId).emit('user-left', { id: socket.id });
+    systemMsg(room, 'leave', me.name);
+    touchRoom(room); if (me.did) pushMine(me.did);
     if (!R.users.size) scheduleEnd(room, leftOnPurpose ? 20e3 : MEETING_GRACE);
   });
-
-  function pushSystem(kind, who) {
-    const m = { id: rid(), type: 'system', kind, name: who, ts: Date.now() };
-    room.messages.push(m);
-    if (room.messages.length > 1000) room.messages.shift();
-    saveRoom(room);
-    io.to(roomId).emit('chat', m);
-  }
 });
 
 (async () => {
@@ -2077,7 +2252,25 @@ io.on('connection', (socket) => {
   // Cuộc họp còn dở từ lần chạy trước (máy chủ khởi động lại khi chưa ai rời phòng): chờ người vào lại, quá hạn thì kết thúc
   for (const r of rooms.values()) if (r.meeting) { scheduleEnd(r, MEETING_GRACE); armMeetingClock(r); }
   server.listen(PORT, onListen);
+  if (keepChat()) {
+    for (const k of db.keys('chat:')) if (!(Date.now() - db.get(k)?.ts < CHAT_KEEP)) db.set(k, null).catch(() => {});
+    // cuộc họp dở dang mà không ai vào lại: dựng lại để vẫn kết thúc và lưu biên bản như bình thường
+    setTimeout(async () => {
+      await db.refresh(['room:', 'chat:']);
+      for (const k of db.keys('chat:')) if (db.get(k)?.meeting) getRoom(k.slice(5));
+    }, 120e3).unref();
+  }
 })();
+// Render báo trước khi tắt máy chủ (cập nhật, ngủ): ghi nốt chat rồi mới thoát
+let stopping = false;
+process.on('SIGTERM', async () => {
+  if (stopping) return; stopping = true;
+  await Promise.race([
+    Promise.allSettled([...rooms.values()].filter((r) => keepChat() && (chatTimers.has(r.id) || r.meeting)).map(flushChat)),
+    new Promise((ok) => setTimeout(ok, 15e3)),
+  ]);
+  process.exit(0);
+});
 function onListen() {
   console.log(`PolyMeet: http://localhost:${PORT}`);
   console.log(`Dịch nhanh: ${providers.fast} · Dịch chất lượng: ${providers.quality} · Giọng đọc AI: ${tts.provider || 'giọng trình duyệt'}`);

@@ -1193,3 +1193,46 @@ body.is-mod .mn-acts.mod-only { display: flex !important; }
 .de-table thead th { z-index: 5; } .de-table thead th.corner { z-index: 6; } .de-table tr.fz th { z-index: 4; }
 .de-table td.sel { background-image: linear-gradient(rgba(255,149,0,.14), rgba(255,149,0,.14)); }
 .de-table td.spill { overflow: visible; text-overflow: clip; z-index: 1; }
+
+/* ===== Cuộc họp của tôi: cột bên phải ===== */
+.people li.away { opacity: .5; }
+.meet-col { position: fixed; z-index: 88; top: max(16px, env(safe-area-inset-top)); right: 16px; bottom: 16px; width: 224px; border-radius: 24px; padding: 14px 10px; display: none; flex-direction: column; gap: 10px;
+  background: linear-gradient(160deg, rgba(255,255,255,.95), rgba(246,247,250,.92)); }
+.meet-col header { display: flex; align-items: center; gap: 8px; padding: 0 6px; } .meet-col header b { flex: 1; font-size: 14px; }
+.meet-col ul { list-style: none; margin: 0; padding: 0; flex: 1; overflow-y: auto; display: flex; flex-direction: column; gap: 6px; }
+.meet-col li { display: flex; gap: 10px; align-items: center; padding: 10px 8px; border-radius: 16px; cursor: pointer; min-height: 44px; }
+.meet-col li:hover { background: rgba(29,29,31,.05); }
+.meet-col li.here { background: rgba(255,149,0,.13); cursor: default; }
+.meet-col li.ping { background: rgba(225,29,72,.09); box-shadow: inset 0 0 0 1.5px rgba(225,29,72,.45); }
+.meet-col .mk { position: relative; flex: none; width: 36px; height: 36px; border-radius: 12px; display: grid; place-items: center; background: #1d1d1f; color: #fff; font-weight: 700; }
+.meet-col li.here .mk { background: linear-gradient(135deg, #ff9f0a, #ff8a00); }
+.meet-col .mk .badge { position: absolute; top: -7px; right: -7px; min-width: 20px; height: 20px; padding: 0 5px; border-radius: 10px; background: #e11d48; color: #fff; font: 700 11px/20px Inter, sans-serif; text-align: center; }
+.meet-col .tx { flex: 1; min-width: 0; } .meet-col .tx b { display: block; font-size: 13.5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.meet-col .tx small { display: block; font-size: 11.5px; color: var(--faint); } .meet-col .tx small.call { color: #be123c; font-weight: 600; }
+.meet-col .hint { margin: 0; padding: 0 6px; font-size: 11.5px; }
+.meet-fab { position: fixed; z-index: 89; right: 14px; bottom: calc(96px + env(safe-area-inset-bottom)); min-width: 48px; height: 48px; padding: 0 14px; border: 0; border-radius: 24px; display: flex; align-items: center; gap: 6px; background: #1d1d1f; color: #fff; font: 700 14px Inter, sans-serif; box-shadow: 0 8px 24px rgba(20,25,40,.28); cursor: pointer; }
+.meet-fab.hidden { display: none; } .meet-fab.ping { background: #e11d48; }
+body.meets-open .meet-col { display: flex; } body.meets-open .meet-fab { display: none; }
+@media (min-width: 1280px) {
+  body.has-meets { --mc: 240px; }
+  body.has-meets .meet-col { display: flex; } body.has-meets .meet-fab, .meet-col #meetClose { display: none; }
+  body.has-meets #app { padding-right: calc(16px + var(--mc)); }
+  body.has-meets .annot:not(.mini) { right: var(--mc); }
+  body.has-meets.annot-open.wb-chat .annot { right: calc(min(var(--chat-w, 360px), 45vw) + var(--mc)); }
+  body.has-meets.annot-open.wb-chat #app > .chat { right: calc(12px + var(--mc)); }
+  body.has-meets #app.in-call #panel { right: calc(16px + var(--mc)); }
+}
+/* ===== iPad / màn hình chạm ===== */
+.an-view, .an-view * { -webkit-touch-callout: none; }
+@media (hover: none) {
+  input:not([type=range]):not([type=checkbox]):not([type=radio]), textarea, select { font-size: 16px !important; } /* iPad tự phóng to trang khi chữ trong ô nhập nhỏ hơn 16px */
+  .an-tool { min-height: 44px; }
+}
+.an-title b { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+/* thanh trên của bảng trắng: hẹp thì chỉ còn biểu tượng; nút thu nhỏ và đóng luôn nhìn thấy */
+.an-head { container-type: inline-size; min-width: 0; }
+.an-actions { min-width: 0; }
+.an-actions > .icon-btn { position: sticky; right: 0; z-index: 2; flex: none; background: #fff; } .an-actions > .icon-btn:nth-last-child(2) { right: 46px; }
+@container (max-width: 1060px) { .an-actions .btn .lbl, .an-actions .btn .hide-xs { display: none; } }
+@container (max-width: 620px) { .an-actions { overflow-x: auto; scrollbar-width: none; } .an-title { flex: 0 1 120px; } }
