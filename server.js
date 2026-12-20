@@ -1680,11 +1680,47 @@ io.on('connection', (socket) => {
     if ('screen' in patch) {
       const want = !!patch.screen && (room.settings.allowShare || isMod(me));
       if (want) for (const u of R.users.values()) if (u.screen && u.id !== me.id) io.to(u.id).emit('force', { screen: false, by: me.name, replaced: true });
+      if (me.screen !== want) R.sd = null; // bắt đầu hoặc dừng chia sẻ: xóa nét vẽ cũ
       me.screen = want;
     }
     if (!me.inCall) Object.assign(me, { mic: false, cam: false, screen: false, hand: false });
     io.to(roomId).emit('user-updated', strip(me));
   });
+
+  // ---------- Vẽ lên màn hình đang chia sẻ (chỉ giữ trong lúc chia sẻ, không lưu lại) ----------
+  const SD_TOOLS = new Set(['pen', 'arrow', 'rect', 'laser']);
+  /** Trạng thái nét vẽ của màn hình đang được chia sẻ trong phòng */
+  function sdState() {
+    if (!me || !me.inCall) return null;
+    const R = rt(roomId), sharer = [...R.users.values()].find((u) => u.screen && u.inCall && !u.away);
+    if (!sharer) return null;
+    if (R.sd?.of !== sharer.id) R.sd = { of: sharer.id, allow: true, shapes: [] };
+    return R.sd;
+  }
+  const sdCan = (sd) => sd.of === me.id || isMod(me) || (sd.allow && room.settings.allowAnnotate !== false);
+  function sdShape(sd, s) {
+    if (!s || !SD_TOOLS.has(s.tool) || !Array.isArray(s.pts) || !/^[a-z0-9]{6,16}$/.test(String(s.id))) return null;
+    const pts = s.pts.slice(0, 1600).map((v) => num(v, 0, 1)), need = s.tool === 'arrow' || s.tool === 'rect' ? 4 : 2;
+    if (pts.length < need || pts.length % 2) return null;
+    return { id: s.id, of: sd.of, from: me.id, uid: me.uid, name: me.name, tool: s.tool, color: /^#[0-9a-f]{6}$/i.test(s.color) ? s.color : '#e5281e', pts: need === 4 ? pts.slice(0, 4) : pts };
+  }
+  socket.on('sd-sync', (ack) => { const sd = sdState(); if (typeof ack === 'function') ack(sd && { of: sd.of, allow: sd.allow, shapes: sd.shapes }); });
+  socket.on('sd-live', (s) => {
+    const sd = sdState(); if (!sd || !sdCan(sd)) return;
+    if (s?.end) return void socket.to(roomId).emit('sd-live', { of: sd.of, from: me.id, end: true });
+    const x = sdShape(sd, s); if (x) socket.to(roomId).volatile.emit('sd-live', x);
+  });
+  socket.on('sd-add', (s, ack) => {
+    const sd = sdState(), x = sd && sdCan(sd) && sdShape(sd, s);
+    if (!x || sd.shapes.some((y) => y.id === x.id)) return ack?.({ error: 'denied' });
+    if (x.tool !== 'laser') { sd.shapes.push(x); if (sd.shapes.length > 300) io.to(roomId).emit('sd-del', { ids: [sd.shapes.shift().id] }); }
+    io.to(roomId).emit('sd-add', x); ack?.({ ok: true });
+  });
+  const sdDrop = (sd, fn) => { const ids = sd.shapes.filter(fn).map((x) => x.id); if (!ids.length) return; sd.shapes = sd.shapes.filter((x) => !ids.includes(x.id)); io.to(roomId).emit('sd-del', { ids }); };
+  const sdBoss = (sd) => sd.of === me.id || isMod(me);
+  socket.on('sd-del', ({ id } = {}) => { const sd = sdState(); if (sd) sdDrop(sd, (x) => x.id === id && (x.uid === me.uid || sdBoss(sd))); });
+  socket.on('sd-clear', () => { const sd = sdState(); if (sd) sdDrop(sd, (x) => x.uid === me.uid || sdBoss(sd)); });
+  socket.on('sd-allow', ({ on } = {}) => { const sd = sdState(); if (!sd || sd.of !== me.id) return; sd.allow = !!on; io.to(roomId).emit('sd-allow', { on: sd.allow }); });
 
   socket.on('signal', ({ to, data } = {}) => {
     if (!me || !to || !rt(roomId).users.has(to)) return;

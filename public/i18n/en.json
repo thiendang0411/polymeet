@@ -681,5 +681,21 @@
  "lp.contactT": "Contact Orient Stork",
  "lp.contactP": "Would you like advice or a PolyMeet setup for your company? Call or message us.",
  "lp.contactChat": "Message",
- "call.shareNow": "Share screen"
+ "call.shareNow": "Share screen",
+ "pen.draw": "Draw on screen",
+ "pen.done": "Done",
+ "pen.pen": "Pen",
+ "pen.arrow": "Arrow",
+ "pen.rect": "Box",
+ "pen.laser": "Pen that fades after a few seconds",
+ "pen.color": "Color",
+ "pen.undo": "Undo",
+ "pen.clearAll": "Clear all drawings",
+ "pen.clearMine": "Clear my drawings",
+ "pen.allowOn": "Everyone can draw. Press to turn off.",
+ "pen.allowOff": "Others cannot draw. Press to turn on.",
+ "pen.notAllowed": "The presenter turned off drawing",
+ "pen.float": "Floating window with drawings",
+ "pen.floatHint": "Open a floating window to see everyone's drawings while you use other apps.",
+ "pen.floatOpen": "Open"
 }

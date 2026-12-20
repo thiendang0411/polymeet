@@ -681,5 +681,21 @@
  "lp.contactT": "Liên hệ Orient Stork",
  "lp.contactP": "Cần tư vấn hoặc triển khai PolyMeet cho công ty của bạn? Gọi hoặc nhắn cho chúng tôi.",
  "lp.contactChat": "Nhắn tin",
- "call.shareNow": "Chia sẻ màn hình"
+ "call.shareNow": "Chia sẻ màn hình",
+ "pen.draw": "Vẽ lên màn hình",
+ "pen.done": "Xong",
+ "pen.pen": "Bút",
+ "pen.arrow": "Mũi tên",
+ "pen.rect": "Khung",
+ "pen.laser": "Bút tự mờ sau vài giây",
+ "pen.color": "Màu",
+ "pen.undo": "Hoàn tác",
+ "pen.clearAll": "Xóa mọi nét vẽ",
+ "pen.clearMine": "Xóa nét vẽ của tôi",
+ "pen.allowOn": "Mọi người đang được vẽ. Bấm để tắt.",
+ "pen.allowOff": "Đang tắt vẽ cho người khác. Bấm để bật.",
+ "pen.notAllowed": "Người chia sẻ đã tắt quyền vẽ",
+ "pen.float": "Cửa sổ nổi có nét vẽ",
+ "pen.floatHint": "Mở cửa sổ nổi để thấy nét vẽ của mọi người khi bạn chuyển sang ứng dụng khác.",
+ "pen.floatOpen": "Mở"
 }

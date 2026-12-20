@@ -69,6 +69,10 @@
     shield: '<path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/>',
     chat: '<path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/>',
     plus: '<path d="M12 5v14M5 12h14"/>',
+    penArrow: '<path d="M6 18 18 6M9 6h9v9"/>',
+    penRect: '<rect x="4" y="6" width="16" height="12" rx="2"/>',
+    penLaser: '<circle cx="12" cy="12" r="3" fill="currentColor"/><path d="M12 3v3M12 18v3M3 12h3M18 12h3M5.6 5.6l2.1 2.1M16.300 16.300l2.1 2.1M18.4 5.600l-2.1 2.1M7.700 16.300l-2.1 2.1"/>',
+    penUndo: '<path d="M8 5 4 9l4 4M4 9h10a6 6 0 0 1 0 12h-3"/>',
     minus: '<path d="M5 12h14"/>',
     folder: '<path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/>',
     edit: '<path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z"/>',
@@ -1936,7 +1940,7 @@
     refreshControls(); renderCallCard(); startStt(); updateStage(); renderRoom();
   }
   function teardownCall(notify) {
-    stopStt(); stopSpeech();
+    stopStt(); stopSpeech(); screenPen?.detach();
     for (const id of [...S.peers.keys()]) closePeer(id);
     [S.micTrack, S.camTrack, S.screenTrack].forEach((tr) => tr?.stop());
     Object.assign(S, { micTrack: null, camTrack: null, screenTrack: null, micOn: false, camOn: false, screenOn: false, handOn: false, inCall: false, spotlight: null });
@@ -2006,9 +2010,11 @@
     $('#grid').style.setProperty('--mcols', n <= 1 ? 1 : 2);
   }
   // Bố cục trình chiếu: màn hình được chia sẻ, người được ghim cho cả phòng, hoặc người mình ghim hiển thị lớn
+  const screenPen = window.PMPen?.({ socket, t, h, icon, toast, me: () => S.me, isMod: amMod, roomAllows: () => S.room?.settings?.allowAnnotate !== false });
   function updateStage() {
-    if (!S.inCall) return;
+    if (!S.inCall) return screenPen?.detach();
     const presenter = [...S.users.values()].find((u) => u.inCall && u.screen);
+    screenPen?.attach(presenter ? byId(`tile-${presenter.id}`) : null, presenter);
     const roomSpot = S.room?.spotlight ? [...S.users.values()].find((u) => u.uid === S.room.spotlight && u.inCall) : null;
     const featured = (S.spotlight && byId(`tile-${S.spotlight}`) && S.spotlight) || presenter?.id || roomSpot?.id || null;
     $('#grid').classList.toggle('stage', !!featured && $('#grid').children.length > 1);

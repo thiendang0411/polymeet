@@ -140,3 +140,24 @@ body.is-host .btn.only-host { display: inline-flex !important; }
 /* đang gọi: thông báo nằm phía trên, không che thanh phím */
 body:has(#app.in-call:not(.hidden)) .toasts { bottom: auto; top: max(18px, env(safe-area-inset-top)); }
 .tile.screen { height: auto; } /* trùng tên với .screen (màn hình toàn trang) nên từng bị kéo cao 100vh */
+
+/* ---------- vẽ lên màn hình đang chia sẻ ---------- */
+.sp-layer { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; } .sp-layer.on { pointer-events: auto; cursor: crosshair; touch-action: none; }
+.sp-name { font: 600 22px 'Be Vietnam Pro', sans-serif; paint-order: stroke; stroke: #fff; stroke-width: 6px; stroke-linejoin: round; }
+.sp-laser { animation: spFade 3.5s ease-in both; } @keyframes spFade { 60% { opacity: 1; } to { opacity: 0; } }
+.sp-bar { position: absolute; z-index: 4; left: 8px; top: 8px; max-width: calc(100% - 16px); display: flex; align-items: center; gap: 5px; padding: 6px; border-radius: 16px; overflow-x: auto; scrollbar-width: none; background: rgba(255, 255, 255, .84); -webkit-backdrop-filter: var(--lg-blur); backdrop-filter: var(--lg-blur); box-shadow: var(--lg-edge); }
+.sp-main, .sp-b { flex: none; display: inline-flex; align-items: center; justify-content: center; gap: 7px; height: 40px; border-radius: 11px; color: var(--text); font-weight: 600; font-size: 13.5px; background: var(--key); box-shadow: var(--key-edge); } .sp-main { padding: 0 14px; white-space: nowrap; } .sp-b { width: 40px; font-size: 16px; }
+.sp-main:active, .sp-b:active { translate: 0 1px; box-shadow: var(--key-down); } .sp-b.sel { color: var(--amber-ink); background: #fff3e9; box-shadow: var(--key-down); } .sp-b.off { color: #b3221a; }
+.sp-main.sel { color: #fff; background: var(--amber-grad); box-shadow: var(--amber-rim); }
+.sp-c { flex: none; width: 34px; height: 40px; display: grid; place-items: center; border-radius: 11px; } .sp-c::before { content: ''; width: 22px; height: 22px; border-radius: 50%; background: var(--c); box-shadow: inset 0 1px 0 rgba(255, 255, 255, .4), 0 0 0 1px rgba(37, 39, 43, .15); } .sp-c.sel::before { box-shadow: 0 0 0 2.5px #fff, 0 0 0 5px var(--c); }
+.sp-bar button:focus-visible { outline: 3px solid #c24a00; outline-offset: 1px; }
+.tile.screen-share .hand { top: 66px; } .tile.drawing .tools, .tile.drawing .label { display: none; } .tile.screen-share .tools { top: 62px; }
+/* ẩn khung chat khi đang gọi: khung hình lấy hết bề ngang (trước đây chừa một cột trống) */
+@media (min-width: 761px) { #app.in-call.chat-off:not(.dm-on), #app.in-call.chat-off.no-panel:not(.dm-on) { grid-template-columns: minmax(0, 1fr); grid-template-areas: "stage"; } }
+/* màn hình dọc (iPad): hình chính rộng hết cỡ ở trên, mọi người thành một hàng ở dưới */
+@media (min-width: 761px) and (orientation: portrait) {
+  .grid.stage { grid-template-columns: repeat(4, minmax(0, 1fr)); grid-template-rows: minmax(0, 1fr) 130px; }
+  .grid.stage .tile.featured { grid-column: 1 / -1; grid-row: 1; } .grid.stage .tile:not(.featured) { grid-column: auto; grid-row: 2; } .grid.stage .tile:not(.featured):nth-child(n+6) { display: none; }
+}
+/* điện thoại: thanh nút cuộc gọi vừa khít bề ngang */
+@media (max-width: 760px) { .call-ctrls { align-self: stretch; padding: 6px; gap: 4px; } .call-ctrls .cbtn { flex: 1 1 0; width: auto; min-width: 0; max-width: 54px; } }
