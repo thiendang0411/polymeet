@@ -7,10 +7,15 @@
   const mine = store.getItem('pm_lang'), asked = new URLSearchParams(location.search).get('lang');
   if (mine && !asked && store.getItem('pm_lang_src') !== 'auto' && mine !== root.dataset.want && !/(^|;\s*)pm_lang=/.test(document.cookie)) { remember(mine); return location.reload(); }
   document.querySelectorAll('[data-lang]').forEach((a) => a.addEventListener('click', (e) => { e.preventDefault(); remember(a.dataset.lang); location.href = '/'; }));
-  // bản dịch ngôn ngữ này đang được chuẩn bị: xong thì tải lại một lần
-  if (root.lang !== root.dataset.want && sessionStorage.getItem('pm_wait') !== root.dataset.want) {
-    fetch(`/api/i18n/${root.dataset.want}`).then((r) => { if (r.ok) { sessionStorage.setItem('pm_wait', root.dataset.want); location.reload(); } }).catch(() => {});
-  }
+
+  // ---------- cài ứng dụng ----------
+  const UA = navigator.userAgent, os = /iPad|iPhone|iPod/.test(UA) || (/Macintosh/.test(UA) && navigator.maxTouchPoints > 1) ? 'ios' : /Android/.test(UA) ? 'android' : 'pc';
+  const mineDev = document.querySelector(`.devices [data-os=${os}]`); mineDev.classList.add('mine'); mineDev.parentElement.prepend(mineDev); // máy đang dùng đứng đầu
+  let ask = null; const now = document.getElementById('installNow');
+  addEventListener('beforeinstallprompt', (e) => { e.preventDefault(); ask = e; now.hidden = false; });
+  addEventListener('appinstalled', () => { now.hidden = true; });
+  now.onclick = async () => { if (!ask) return; const a = ask; ask = null; a.prompt(); await a.userChoice.catch(() => {}); now.hidden = true; };
+  if ('serviceWorker' in navigator) addEventListener('load', () => navigator.serviceWorker.register('/sw.js').catch(() => {}));
 
   const menu = document.querySelector('.langs-menu');
   addEventListener('click', (e) => { if (menu.open && !menu.contains(e.target)) menu.open = false; });

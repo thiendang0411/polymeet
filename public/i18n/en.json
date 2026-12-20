@@ -697,5 +697,16 @@
  "pen.notAllowed": "The presenter turned off drawing",
  "pen.float": "Floating window with drawings",
  "pen.floatHint": "Open a floating window to see everyone's drawings while you use other apps.",
- "pen.floatOpen": "Open"
+ "pen.floatOpen": "Open",
+ "common.back": "Back",
+ "lp.appNav": "Install the app",
+ "lp.appT": "Install PolyMeet on your phone and computer",
+ "lp.appP": "Install straight from your browser, without the App Store or Google Play. PolyMeet then has its own icon and opens full screen.",
+ "lp.openSafari": "Open this page in the Safari browser.",
+ "lp.openChrome": "Open this page in the Chrome browser.",
+ "lp.and3": "Open PolyMeet from the icon on your home screen.",
+ "lp.pc": "Windows and Mac computers",
+ "lp.pc1": "Open this page in Chrome or Edge.",
+ "lp.pc2": "Click the install icon at the end of the address bar.",
+ "lp.pc3": "Click \"Install\". PolyMeet opens in its own window."
 }

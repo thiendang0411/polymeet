@@ -13,7 +13,7 @@
   {{ALTERNATES}}<link rel="alternate" hreflang="x-default" href="{{ORIGIN}}/" />
   <link rel="preconnect" href="https://fonts.googleapis.com" /><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="/site/landing.css?v=4" />
+  <link rel="stylesheet" href="/site/landing.css?v=6" />
   <script type="importmap">{"imports":{"three":"/vendor/three/three.module.js","three/addons/":"/vendor/three-addons/"}}</script>
 </head>
 <body>
@@ -21,6 +21,7 @@
   <header class="top glass">
     <div class="bar">
       <a class="brand" href="/"><span>P</span>PolyMeet</a>
+      <a class="nav-a" href="#install">{{lp.appNav}}</a>
       <details class="langs-menu">
         <summary><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><circle cx="12" cy="12" r="10"/><path d="M2 12h20M12 2a15 15 0 0 1 0 20M12 2a15 15 0 0 0 0 20"/></svg><span><small lang="en">Choose language</small><b lang="{{WANT}}">{{NATIVE}}</b></span></summary>
         <ul>{{LANGS}}</ul>
@@ -34,7 +35,7 @@
       <div class="wrap"><div class="say">
         <h1>{{lp.h1}}</h1>
         <p>{{lp.sub}}</p>
-        <div class="acts"><a class="cta big" href="/app">{{home.create}}</a><a class="txt" href="#how">{{lp.seeHow}}</a></div>
+        <div class="acts"><a class="cta big" href="/app">{{home.create}}</a><a class="txt" href="#how">{{lp.seeHow}}</a><a class="txt only-sm" href="#install">{{lp.appNav}}</a></div>
       </div></div>
       <canvas data-scene="hero" aria-hidden="true"></canvas>
     </section>
@@ -79,6 +80,21 @@
       </div>
     </section>
 
+    <section class="install" id="install">
+      <div class="wrap">
+        <div class="head"><h2>{{lp.appT}}</h2><p>{{lp.appP}}</p></div>
+        <button type="button" class="cta big" id="installNow" hidden>{{app.install}}</button>
+        <div class="devices">
+          <article data-os="ios"><h3>iPhone, iPad</h3><ol>
+            <li>{{lp.openSafari}}</li><li><svg class="ic" viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 15V3M8 7l4-4 4 4M6 11H5v10h14V11h-1"/></svg>{{app.ios1}}</li><li><svg class="ic" viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><rect x="4" y="4" width="16" height="16" rx="4"/><path d="M12 8v8M8 12h8"/></svg>{{app.ios2}}</li><li>{{app.ios3}}</li></ol><p class="note">{{app.iosNote}}</p></article>
+          <article data-os="android"><h3>Android</h3><ol>
+            <li>{{lp.openChrome}}</li><li><svg class="ic" viewBox="0 0 24 24" width="22" height="22" fill="currentColor" aria-hidden="true"><circle cx="12" cy="5" r="2"/><circle cx="12" cy="12" r="2"/><circle cx="12" cy="19" r="2"/></svg>{{app.and1}}</li><li><svg class="ic" viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><rect x="4" y="4" width="16" height="16" rx="4"/><path d="M12 8v8M8 12h8"/></svg>{{app.and2}}</li><li>{{lp.and3}}</li></ol></article>
+          <article data-os="pc"><h3>{{lp.pc}}</h3><ol>
+            <li>{{lp.pc1}}</li><li><svg class="ic" viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="13" rx="2"/><path d="M12 7v6M9.5 10.5 12 13l2.500-2.500M8 21h8"/></svg>{{lp.pc2}}</li><li>{{lp.pc3}}</li></ol></article>
+        </div>
+      </div>
+    </section>
+
     <section class="wrap tongues">
       <div class="head"><h2>{{lp.langT}}</h2><p>{{lp.langP}}</p></div>
       <ul>{{LANGS}}</ul>
@@ -108,7 +124,7 @@
   <footer class="wrap"><a class="brand" href="/"><span>P</span>PolyMeet</a><p>© 2026 Orient Stork</p></footer>
   <script type="application/json" id="filmText">{{FILM}}</script>
   <script src="/site/film.js?v=2"></script>
-  <script src="/site/landing.js?v=2"></script>
-  <script type="module" src="/scene/studio.js?v=4"></script>
+  <script src="/site/landing.js?v=3"></script>
+  <script type="module" src="/scene/studio.js?v=5"></script>
 </body>
 </html>

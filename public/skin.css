@@ -161,3 +161,4 @@ body:has(#app.in-call:not(.hidden)) .toasts { bottom: auto; top: max(18px, env(s
 }
 /* điện thoại: thanh nút cuộc gọi vừa khít bề ngang */
 @media (max-width: 760px) { .call-ctrls { align-self: stretch; padding: 6px; gap: 4px; } .call-ctrls .cbtn { flex: 1 1 0; width: auto; min-width: 0; max-width: 54px; } }
+[dir=rtl] .back-ic { transform: scaleX(-1); } .lang-opt.sel small { color: #ffe9da; }

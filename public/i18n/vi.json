@@ -697,5 +697,16 @@
  "pen.notAllowed": "Người chia sẻ đã tắt quyền vẽ",
  "pen.float": "Cửa sổ nổi có nét vẽ",
  "pen.floatHint": "Mở cửa sổ nổi để thấy nét vẽ của mọi người khi bạn chuyển sang ứng dụng khác.",
- "pen.floatOpen": "Mở"
+ "pen.floatOpen": "Mở",
+ "common.back": "Quay lại",
+ "lp.appNav": "Cài ứng dụng",
+ "lp.appT": "Cài PolyMeet lên điện thoại và máy tính",
+ "lp.appP": "Cài thẳng từ trình duyệt, không cần vào App Store hay Google Play. Cài xong, PolyMeet có biểu tượng riêng và mở toàn màn hình.",
+ "lp.openSafari": "Mở trang này bằng trình duyệt Safari.",
+ "lp.openChrome": "Mở trang này bằng trình duyệt Chrome.",
+ "lp.and3": "Mở PolyMeet từ biểu tượng trên màn hình chính.",
+ "lp.pc": "Máy tính Windows và Mac",
+ "lp.pc1": "Mở trang này bằng Chrome hoặc Edge.",
+ "lp.pc2": "Bấm biểu tượng cài đặt ở cuối thanh địa chỉ.",
+ "lp.pc3": "Bấm \"Cài đặt\". PolyMeet mở trong cửa sổ riêng."
 }

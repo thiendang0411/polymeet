@@ -349,47 +349,46 @@ app.get('/api/tts', (req, res) => {
 const EN_DICT = () => JSON.parse(fs.readFileSync(path.join(__dirname, 'public', 'i18n', 'en.json'), 'utf8'));
 const i18nJobs = new Map();
 // Giao diện các ngôn ngữ khác: dịch một lần từ bản tiếng Anh rồi lưu lại
-function cachedDict(lang) {
-  const bundled = path.join(__dirname, 'public', 'i18n', `${lang}.json`);
-  if (fs.existsSync(bundled)) return JSON.parse(fs.readFileSync(bundled, 'utf8'));
-  const dict = savedDict(lang);
-  return dict && Object.keys(EN_DICT()).every((k) => k in dict) ? dict : null;
+function knownDict(lang) { // bản đóng gói theo ứng dụng + phần máy chủ đã dịch thêm
+  let own = {};
+  try { own = JSON.parse(fs.readFileSync(path.join(__dirname, 'public', 'i18n', `${lang}.json`), 'utf8')); } catch { /* chưa có bản đóng gói */ }
+  return { ...(savedDict(lang) || {}), ...own };
 }
 // bản đã dịch lưu cả trên đĩa lẫn kho bền vững: máy chủ khởi động lại không phải dịch lại từ đầu
 function savedDict(lang) {
   const file = path.join(I18N_DIR, `${lang}.${I18N_TAG()}.json`);
   try { return JSON.parse(fs.readFileSync(file, 'utf8')); } catch { return db.get(`i18n:${lang}.${I18N_TAG()}`) || null; }
 }
-function buildDict(lang) {
-  if (!i18nJobs.has(lang)) {
-    const full = EN_DICT(), old = savedDict(lang) || {};
-    const en = Object.fromEntries(Object.entries(full).filter(([k]) => !(k in old))); // chỉ dịch chuỗi mới thêm
-    i18nJobs.set(lang, translateDict(en, lang)
-      .then((d) => {
-        // chỉ lưu khi phần lớn đã được dịch (tránh lưu bản toàn tiếng Anh khi dịch vụ dịch hết hạn mức)
-        const changed = Object.keys(en).filter((k) => d[k] !== en[k]).length;
-        const all = Object.fromEntries(Object.keys(full).map((k) => [k, d[k] ?? old[k] ?? full[k]]));
-        if (changed > Object.keys(en).length * 0.6) {
-          fs.writeFileSync(path.join(I18N_DIR, `${lang}.${I18N_TAG()}.json`), JSON.stringify(all));
-          db.set(`i18n:${lang}.${I18N_TAG()}`, all).catch(() => {});
-        }
-        return all;
-      })
-      .finally(() => i18nJobs.delete(lang)));
-  }
-  return i18nJobs.get(lang);
+/** Luôn trả lời ngay: câu nào chưa có bản dịch thì tạm dùng tiếng Anh và dịch ngầm, không bắt khách chờ */
+function uiDict(lang) {
+  const en = EN_DICT(), known = knownDict(lang);
+  if (Object.keys(en).some((k) => !(k in known))) buildDict(lang);
+  return { ...en, ...known };
 }
-app.get('/api/i18n/:lang', async (req, res) => {
+const i18nTried = new Map(); // ngôn ngữ -> lần dịch ngầm gần nhất
+function buildDict(lang) {
+  if (i18nJobs.has(lang)) return i18nJobs.get(lang);
+  if (Date.now() - (i18nTried.get(lang) || 0) < 10 * 60e3) return Promise.resolve();
+  i18nTried.set(lang, Date.now());
+  const known = knownDict(lang), todo = Object.fromEntries(Object.entries(EN_DICT()).filter(([k]) => !(k in known)));
+  const job = translateDict(todo, lang).then((d) => {
+    const done = Object.fromEntries(Object.entries(d).filter(([k, v]) => v !== todo[k])); // dịch hỏng trả về nguyên tiếng Anh: bỏ qua, lần sau thử lại
+    if (!Object.keys(done).length) return;
+    const all = { ...(savedDict(lang) || {}), ...done };
+    fs.writeFileSync(path.join(I18N_DIR, `${lang}.${I18N_TAG()}.json`), JSON.stringify(all));
+    db.set(`i18n:${lang}.${I18N_TAG()}`, all).catch(() => {});
+  }).catch((e) => console.log(`Dịch giao diện ${lang} lỗi: ${String(e.message).slice(0, 120)}`)).finally(() => i18nJobs.delete(lang));
+  i18nJobs.set(lang, job); return job;
+}
+app.get('/api/i18n/:lang', (req, res) => {
   const lang = req.params.lang;
   if (!LANG_NAMES[lang]) return res.status(404).end();
-  const dict = cachedDict(lang);
-  if (dict) return res.json(dict);
-  try { res.json(await buildDict(lang)); } catch { res.json(EN_DICT()); }
+  res.json(uiDict(lang));
 });
 async function prewarmI18n() {
   for (const lang of Object.keys(LANG_NAMES)) {
-    if (cachedDict(lang)) continue;
-    try { await buildDict(lang); console.log(`Giao diện ${lang}: sẵn sàng`); } catch { /* thử lại khi có người cần */ }
+    const known = knownDict(lang); if (Object.keys(EN_DICT()).every((k) => k in known)) continue;
+    await buildDict(lang);
   }
 }
 
@@ -956,8 +955,7 @@ app.get('/', (req, res) => {
   const ip = clientIp(req.headers, req.socket.remoteAddress);
   // thứ tự: link có ?lang → ngôn ngữ khách đã tự chọn → quốc gia của IP → trình duyệt → tiếng Anh
   const lang = [req.query.lang, cookieLang(req.headers), geo.guess(req.headers, ip, LANG_NAMES).lang, 'en'].find((l) => typeof l === 'string' && LANG_NAMES[l]);
-  let dict = cachedDict(lang), shown = lang;
-  if (!dict) { buildDict(lang).catch(() => {}); dict = { ...EN_DICT(), ...(savedDict(lang) || {}) }; if (!savedDict(lang)) shown = 'en'; }
+  const dict = uiDict(lang), shown = lang;
   const origin = originOf(req.headers);
   const film = JSON.stringify(Object.fromEntries(Object.entries(dict).filter(([k]) => k.startsWith('film.') || k === 'create.title' || k === 'home.create'))).replace(/</g, '\\u003c');
   const vars = {

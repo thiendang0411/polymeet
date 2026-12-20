@@ -73,6 +73,7 @@
     penRect: '<rect x="4" y="6" width="16" height="12" rx="2"/>',
     penLaser: '<circle cx="12" cy="12" r="3" fill="currentColor"/><path d="M12 3v3M12 18v3M3 12h3M18 12h3M5.6 5.6l2.1 2.1M16.300 16.300l2.1 2.1M18.4 5.600l-2.1 2.1M7.700 16.300l-2.1 2.1"/>',
     penUndo: '<path d="M8 5 4 9l4 4M4 9h10a6 6 0 0 1 0 12h-3"/>',
+    back: '<path d="M19 12H5M11 6l-6 6 6 6"/>',
     minus: '<path d="M5 12h14"/>',
     folder: '<path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/>',
     edit: '<path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z"/>',
@@ -115,7 +116,7 @@
     if (lang === 'en') DICT = EN;
     else {
       const slow = setTimeout(() => toast(t('toast.loadingLang'), { ms: 8000 }), 600);
-      try { DICT = await fetch(`/api/i18n/${lang}`).then((r) => r.json()); } catch { DICT = EN; }
+      try { DICT = await fetch(`/api/i18n/${lang}`, { signal: AbortSignal.timeout?.(8000) }).then((r) => r.json()); } catch { DICT = EN; toast(t('tk.fail')); }
       clearTimeout(slow);
     }
     document.documentElement.lang = lang;
@@ -264,8 +265,10 @@
 
   // ================= language picker =================
   let afterPick = null;
-  function pickLang(next) {
-    afterPick = next;
+  let langFrom = null; // màn hình trước đó, để nút Quay lại trở về đúng chỗ
+  function pickLang(next, from) {
+    afterPick = next; langFrom = from || null;
+    $('#langBack').classList.toggle('hidden', !langFrom);
     $('#langRoom').classList.toggle('hidden', !S.roomInfo || S.joined);
     if (S.roomInfo) $('#langRoom').textContent = `PolyMeet · ${S.roomInfo.title || S.roomId}`;
     renderLangGrid('');
@@ -279,7 +282,12 @@
       h('button', { class: `lang-opt${c === S.lang ? ' sel' : ''}`, style: `animation-delay:${i * 18}ms`, onclick: () => chooseLang(c) }, h('b', {}, n), h('small', {}, e))));
   }
   $('#langSearch').addEventListener('input', (e) => renderLangGrid(e.target.value));
+  let choosing = false;
   async function chooseLang(code) {
+    if (choosing) return; choosing = true;
+    try { await applyLang(code); } finally { choosing = false; }
+  }
+  async function applyLang(code) {
     S.lang = code;
     localStorage.setItem('pm_lang', code); localStorage.setItem('pm_lang_src', 'manual');
     document.cookie = `pm_lang=${code};path=/;max-age=31536000;samesite=lax`; // để trang giới thiệu cũng theo lựa chọn này
@@ -297,8 +305,12 @@
     if (!b) return;
     const cur = $$('.screen').find((s) => !s.classList.contains('hidden'))?.id;
     closeModal();
-    pickLang(() => show(cur || 'home'));
+    pickLang(() => show(cur || 'home'), cur || 'home');
   });
+
+  const langBack = () => { if (!langFrom || $('#langScreen').classList.contains('hidden')) return; const to = langFrom; afterPick = null; langFrom = null; show(to); };
+  $('#langBack').onclick = langBack;
+  addEventListener('keydown', (e) => { if (e.key === 'Escape') langBack(); });
 
   // ================= home & prejoin =================
   $('#createForm').onsubmit = async (e) => {

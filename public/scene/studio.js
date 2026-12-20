@@ -88,7 +88,7 @@ export async function hero(canvas) {
   const silk = new THREE.MeshStandardMaterial({ color: ORANGE, roughness: 0.5, emissive: ORANGE, emissiveIntensity: 0.42 });
   const strands = [], add = (path, o) => { const s = new Strand(path, { material: silk, ...o }); s.mesh.castShadow = true; world.add(s.mesh); strands.push(s); };
   const talk = (x, t) => 0.5 + 0.5 * Math.sin(x * 1.7 - t * 0.9) * Math.sin(x * 0.6 + t * 0.35);
-  const LEFT = -2.15;
+  const LEFT = -1.9;
   for (let i = 0; i < 9; i++) {
     const o = (i - 4) / 4;
     add((u, t, v) => { const x = LEFT * (1 - u), env = Math.sin(Math.min(1, u * 1.04) * Math.PI) ** 0.8; return v.set(x, (o * 0.34 + Math.sin(x * 5.6 - t * 2.6 + i * 0.16) * 0.42 * o) * env * (0.35 + talk(x, t)), Math.cos(x * 2 + i * 0.5 - t) * 0.1 * env); }, { radius: 0.019 });
@@ -113,7 +113,7 @@ export async function hero(canvas) {
     const w = canvas.clientWidth, hh = canvas.clientHeight; if (!w || !hh) return;
     renderer.setSize(w, hh, false); cam.aspect = w / hh;
     const wide = getComputedStyle(canvas).position === 'absolute'; // màn hình dọc: cảnh nằm dưới chữ, căn giữa
-    world.position.set(wide ? 0.82 : -1.02, wide ? 0.02 : 0, 0); world.scale.setScalar(wide ? 0.68 : 0.84);
+    world.position.set(wide ? 0.98 : -1.02, wide ? 0.02 : 0, 0); world.scale.setScalar(wide ? 0.64 : 0.84);
     cam.position.z = wide ? Math.max(10.6, 17.4 / cam.aspect) : Math.max(9.6, 13.2 / cam.aspect); cam.userData.z = cam.position.z; cam.updateProjectionMatrix(); draw(0);
   }
   function draw(dt) {
