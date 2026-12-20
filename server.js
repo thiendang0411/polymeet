@@ -18,10 +18,11 @@ const http = require('http');
 const express = require('express');
 const multer = require('multer');
 const { Server } = require('socket.io');
-const { translate, translateDict, detectLang, providers, reloadKeys, LANG_NAMES } = require('./translator');
+const { translate, translateDict, translateList, detectLang, providers, reloadKeys, LANG_NAMES } = require('./translator');
 const tts = require('./tts');
 const minutes = require('./minutes');
 const db = require('./db');
+const makeCards = require('./cards');
 const zalo = require('./zalo');
 const geo = require('./geo');
 const { applyFixes } = require('./pdfrev');
@@ -92,6 +93,7 @@ function chatSnapshot(r) {
     snap = {
       ts: Date.now(), messages, pins: r.pins || [], tasks: r.tasks || [], devices: r.devices || {},
       annotations: Object.fromEntries(Object.entries(r.annotations || {}).filter(([k]) => ids.has(k))),
+      quiz: Object.fromEntries(Object.entries(r.quiz || {}).filter(([k]) => ids.has(k))),
       meeting: r.meeting ? { ...r.meeting, speech: r.meeting.speech.slice(-2000) } : null,
     };
     size = JSON.stringify(snap).length; n = Math.floor(n / 2);
@@ -110,7 +112,7 @@ function saveChat(r) {
 function restoreChat(r) {
   const c = keepChat() && db.get(`chat:${r.id}`);
   if (!c || !Array.isArray(c.messages) || Date.now() - c.ts > CHAT_KEEP) return;
-  Object.assign(r, structuredClone({ messages: c.messages, pins: c.pins || [], tasks: c.tasks || [], devices: c.devices || {}, annotations: c.annotations || {}, meeting: c.meeting || null }));
+  Object.assign(r, structuredClone({ messages: c.messages, pins: c.pins || [], tasks: c.tasks || [], devices: c.devices || {}, annotations: c.annotations || {}, quiz: c.quiz || {}, meeting: c.meeting || null }));
   if (r.meeting) setImmediate(() => { if (!rt(r.id).users.size) scheduleEnd(r, MEETING_GRACE); armMeetingClock(r); });
 }
 /** Phòng chưa có trong bộ nhớ (vừa khởi động lại): đọc bản mới nhất từ kho bền vững trước khi dựng lại */
@@ -140,7 +142,7 @@ function newRoom(id) {
   return {
     id, hostKeyHash: sha(hostKeyFor(id)), title: '', createdAt: Date.now(),
     settings: { ...DEFAULT_SETTINGS },
-    admitted: {}, banned: [], messages: [], pins: [], annotations: {}, devices: {},
+    admitted: {}, banned: [], messages: [], pins: [], annotations: {}, quiz: {}, devices: {},
   };
 }
 function createRoom() {
@@ -743,7 +745,7 @@ app.get('/api/admin/room/:id', adminOnly, (req, res) => {
   const r = adminRoom(req, res); if (!r) return;
   PUBLIC_ORIGIN = PUBLIC_ORIGIN || originOf(req.headers);
   const R = rt(r.id), m = r.meeting;
-  const msgs = (m ? r.messages.filter((x) => x.ts >= m.startedAt) : r.messages).slice(-300);
+  const msgs = (m ? r.messages.filter((x) => x.ts >= m.startedAt) : r.messages).slice(-300), qlog = cards.logOf(r, msgs);
   res.json({
     now: Date.now(), summary: roomSummary(r), link: meetingLink(r), settings: r.settings, spotlight: r.spotlight || null,
     users: activeUsers(R).map((u) => ({
@@ -758,7 +760,7 @@ app.get('/api/admin/room/:id', adminOnly, (req, res) => {
     } : null,
     messages: msgs.map((x) => ({
       id: x.id, type: x.type, kind: x.kind || null, ts: x.ts, name: x.name, color: x.color || null, lang: x.lang || null,
-      text: x.text || '', file: x.file ? { name: x.file.name, url: x.file.url, size: x.file.size } : null,
+      text: makeCards.cardText(x, qlog[x.id]), file: x.file ? { name: x.file.name, url: x.file.url, size: x.file.size } : null,
       dm: !!x.dm, toName: x.toName || null, deleted: !!x.deleted, delBy: x.delBy || null,
     })),
     members: Object.values(r.admitted || {}).map((a) => ({ name: a.name, role: a.role || 'guest', left: !!a.left, leftAt: a.leftAt || 0 })),
@@ -811,6 +813,7 @@ app.post('/api/admin/room/:id/delete-msg', adminOnly, (req, res) => {
   const m = r.messages.find((x) => x.id === req.body?.id);
   if (!m || m.type === 'system' || m.deleted) return res.status(404).json({ error: 'Không tìm thấy tin nhắn' });
   Object.assign(m, { deleted: true, text: '', file: null, translations: {}, reactions: {}, mentions: [], delBy: ADMIN_ACTOR.name });
+  cards.drop(r, m);
   delete r.annotations?.[m.id];
   const pi = r.pins.indexOf(m.id);
   if (pi >= 0) { r.pins.splice(pi, 1); io.to(r.id).emit('pins', { pins: r.pins, by: ADMIN_ACTOR.name, pinned: false }); }
@@ -923,7 +926,7 @@ app.post('/api/admin/history/delete', localOnly, async (req, res) => {
 app.get('/api/admin/history/:id', localOnly, async (req, res) => {
   const a = await readArchive(req.params.id);
   if (!a) return res.status(404).json({ error: 'notfound' });
-  res.json(a);
+  res.json({ ...a, messages: (a.messages || []).map((m) => (m.poll || m.quiz ? { ...m, card: makeCards.cardText(m, a.quizLog?.[m.id]) } : m)) });
 });
 app.get('/api/admin/history/:id/docx', localOnly, async (req, res) => {
   const a = await readArchive(req.params.id);
@@ -1058,7 +1061,7 @@ function endMeeting(r) {
   rt(r.id).pings?.clear();
   for (const d of dids) pushMine(d);
   const messages = r.messages.filter((x) => x.ts >= m.startedAt);
-  const a = { ...m, roomId: r.id, title: r.title, endedAt: Date.now(), messages, minutes: m.minutes || {} };
+  const a = { ...m, roomId: r.id, title: r.title, endedAt: Date.now(), messages, quizLog: cards.logOf(r, messages), minutes: m.minutes || {} };
   if (!messages.some((x) => x.type !== 'system') && !m.speech.length) {
     for (const s of m.subscribers) console.log(`Phiên ${m.id} không có nội dung -> không gửi biên bản cho ${s.email.replace(/^(.).*@/, '$1***@')}`);
     return;
@@ -1168,6 +1171,7 @@ function liveMeetings() {
 const isMod = (u) => u && (u.role === 'host' || u.role === 'cohost');
 const publicRoom = (r) => ({ title: r.title, info: r.info || null, settings: r.settings, pins: r.pins, spotlight: r.spotlight || null });
 const strip = (u) => { const { token, did, ip, visible, awaySince, ...rest } = u; void token; void did; void ip; void visible; void awaySince; return rest; };
+const cards = makeCards({ io, rt, rooms, clip, saveRoom, detectLang, translateList, ctxFor, LANG_NAMES });
 const DID_RE = /^[a-f0-9]{24}$/;
 const REJOIN_GRACE = 12 * 3600e3; // mất kết nối (chuyển ứng dụng, khóa màn hình, rớt mạng): vào lại ngay; chỉ bấm Rời phòng mới phải được duyệt lại
 const ANN_TOOLS = new Set(['pen', 'hl', 'line', 'arrow', 'rect', 'ellipse', 'text', 'pin', 'area', 'fix']);
@@ -1608,7 +1612,7 @@ io.on('connection', (socket) => {
     ack({
       self: strip(me), session, guestToken: token,
       users: [...R.users.values()].map(strip),
-      messages: msgs, annotations: ann,
+      messages: msgs, annotations: ann, quiz: cards.mine(r, uid),
       room: publicRoom(r),
       meeting: { id: ms.id, startedAt: ms.startedAt, endsAt: ms.endsAt || 0, limitMin: ms.limitMin || 0, mkey: mkeyFor(ms.id, uid), minutes: !!minutes.available(), mail: !!minutes.mailProvider(), zalo: zalo.available('task') },
       tasks: r.tasks || [],
@@ -1768,6 +1772,34 @@ io.on('connection', (socket) => {
     }
     saveRoom(room);
   });
+  // ---------- Bình chọn và trắc nghiệm ----------
+  socket.on('card-new', async ({ kind, data, cid } = {}, ack) => {
+    if (!me || typeof ack !== 'function') return;
+    if (kind === 'quiz' ? !isMod(me) : room.settings.allowChat === false && !isMod(me)) return ack({ error: 'no' });
+    cid = clip(cid, 24) || null;
+    const dup = cid && room.messages.slice(-200).find((x) => x.cid === cid && x.uid === me.uid);
+    if (dup) return ack({ ok: true, id: dup.id });
+    const c = kind === 'quiz' ? cards.quiz(data || {}) : cards.poll(data || {}); if (!c) return ack({ error: 'bad' });
+    const { secret, ...pub } = c, r = room;
+    const m = { id: rid(), cid, type: kind === 'quiz' ? 'quiz' : 'poll', ts: Date.now(), from: me.id, uid: me.uid, name: me.name, color: me.color, lang: me.lang, ...pub, replyTo: null, mentions: [], translations: {}, reactions: {} };
+    if (secret) (r.quiz ||= {})[m.id] = secret;
+    r.messages.push(m); if (r.messages.length > 1000) r.messages.shift();
+    io.to(roomId).emit('chat', m); ack({ ok: true, id: m.id }); saveRoom(r);
+    await cards.afterPost(r, m, targetLangs(roomId));
+    if (!m.deleted) translateMsg(m);
+  });
+  const cardOf = (id) => me && room.messages.find((x) => x.id === id && (x.poll || x.quiz));
+  const onCard = (ev, fn) => socket.on(ev, async (p, ack) => {
+    if (!me || typeof ack !== 'function') return;
+    try { ack(await fn(cardOf(p?.id), p || {})); } catch (e) { console.log(`${ev} lỗi: ${String(e.message).slice(0, 160)}`); ack({ error: 'fail' }); }
+  });
+  onCard('poll-vote', (m, p) => cards.vote(room, m, me, p.c));
+  onCard('poll-tr', async (m) => (m?.poll ? { opts: await cards.tr(room, m, me.lang), lang: me.lang } : { error: 'gone' }));
+  onCard('quiz-open', (m) => cards.open(room, m, me));
+  onCard('quiz-save', (m, p) => cards.save(room, m, me, p.ans, !!p.submit));
+  onCard('quiz-review', (m) => cards.review(room, m, me));
+  socket.on('card-close', ({ id } = {}) => { if (me) cards.close(room, cardOf(id), me); });
+
   // Dịch nhanh trước (hiện ngay), rồi thay bằng bản dịch chất lượng cao khi có
   function translateMsg(m) {
     const ctx = ctxFor(room);
@@ -1794,6 +1826,7 @@ io.on('connection', (socket) => {
     if (!m || m.type === 'system' || m.deleted) return;
     if (m.uid !== me.uid && !(isMod(me) && !m.dm)) return;
     Object.assign(m, { deleted: true, text: '', file: null, translations: {}, reactions: {}, mentions: [], delBy: m.uid === me.uid ? null : me.name });
+    cards.drop(room, m);
     delete room.annotations[m.id];
     const pi = room.pins.indexOf(m.id);
     if (pi >= 0) { room.pins.splice(pi, 1); io.to(roomId).emit('pins', { pins: room.pins, by: me.name, pinned: false }); }

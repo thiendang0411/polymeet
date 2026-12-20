@@ -17,6 +17,7 @@ const ai = () => {
 };
 const available = () => !!process.env.ANTHROPIC_API_KEY;
 
+const { cardText } = require('./cards');
 const BCP47 = { vi: 'vi-VN', en: 'en-GB', zh: 'zh-CN', ja: 'ja-JP', ko: 'ko-KR', fr: 'fr-FR', de: 'de-DE', es: 'es-ES', th: 'th-TH', id: 'id-ID', ru: 'ru-RU', pt: 'pt-PT', it: 'it-IT', ar: 'ar', hi: 'hi-IN', ms: 'ms-MY', km: 'km-KH', lo: 'lo-LA' };
 const validTz = (tz) => { try { new Intl.DateTimeFormat('en', { timeZone: tz }); return tz; } catch { return 'Asia/Ho_Chi_Minh'; } };
 
@@ -27,6 +28,7 @@ function timeline(session, messages) {
   for (const m of messages) {
     if (m.ts < session.startedAt || m.dm || m.deleted || m.type === 'system') continue;
     if (m.type === 'file') lines.push({ ts: m.ts, name: m.name, kind: 'file', text: `[${m.file?.name || 'file'}]${m.text ? ' ' + m.text : ''}`, lang: m.lang });
+    else if (m.poll || m.quiz) lines.push({ ts: m.ts, name: m.name, kind: 'chat', text: cardText(m), lang: m.lang }); // điểm từng người không đưa vào biên bản
     else if (m.text?.trim()) lines.push({ ts: m.ts, name: m.name, kind: 'chat', text: m.text, lang: m.lang, tr: m.translations });
   }
   for (const s of session.speech || []) lines.push({ ts: s.ts, name: s.name, kind: 'voice', text: s.text, lang: s.lang });
@@ -479,7 +481,7 @@ function transcriptText(archive) {
   const out = [`${archive.title || archive.roomId} — PolyMeet`, `${f(archive.startedAt)} → ${f(archive.endedAt)}`, `Thành viên: ${Object.values(archive.participants).map((p) => p.name).join(', ')}`, ''];
   const items = [
     ...archive.messages.map((m) => ({ ts: m.ts, line: m.type === 'system' ? `   · ${m.name} ${m.kind === 'join' ? 'vào phòng' : 'rời phòng'}`
-      : `${m.dm ? `[riêng → ${m.toName}] ` : ''}${m.name}: ${m.deleted ? '(đã xoá)' : m.type === 'file' ? `[tệp] ${m.file?.name || ''} ${m.text || ''}` : m.text}` })),
+      : `${m.dm ? `[riêng → ${m.toName}] ` : ''}${m.name}: ${m.deleted ? '(đã xoá)' : m.type === 'file' ? `[tệp] ${m.file?.name || ''} ${m.text || ''}` : cardText(m, archive.quizLog?.[m.id])}` })),
     ...(archive.speech || []).map((s) => ({ ts: s.ts, line: `${s.name} (nói): ${s.text}` })),
   ].sort((a, b) => a.ts - b.ts);
   for (const it of items) out.push(`[${new Date(it.ts).toLocaleTimeString('vi-VN', { timeZone: tz })}] ${it.line}`);

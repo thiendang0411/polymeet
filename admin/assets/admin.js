@@ -595,7 +595,7 @@ function viewHistory(main, [openId]) {
     const rows = [
       ...(a.messages || []).map((m) => ({ ts: m.ts, html: m.type === 'system'
         ? `<div class="msg sys"><span class="tm">${t(m.ts)}</span><span>${esc(m.name)} ${m.kind === 'join' ? 'vào phòng' : 'rời phòng'}</span></div>`
-        : `<div class="msg"><span class="tm">${t(m.ts)}</span><div class="bd"><b>${esc(m.name)}</b>${m.dm ? `<span class="badge warn">Riêng → ${esc(m.toName)}</span> ` : ''}${m.deleted ? '<span class="gone">(đã xóa)</span>' : m.type === 'file' ? `<a href="${esc(m.file?.url)}" target="_blank" rel="noopener">${esc(m.file?.name)}</a> ${hl(m.text || '')}` : hl(m.text)}
+        : `<div class="msg"><span class="tm">${t(m.ts)}</span><div class="bd"><b>${esc(m.name)}</b>${m.dm ? `<span class="badge warn">Riêng → ${esc(m.toName)}</span> ` : ''}${m.deleted ? '<span class="gone">(đã xóa)</span>' : m.type === 'file' ? `<a href="${esc(m.file?.url)}" target="_blank" rel="noopener">${esc(m.file?.name)}</a> ${hl(m.text || '')}` : hl(m.card || m.text)}
           ${m.translations?.vi && m.lang !== 'vi' ? `<span class="tr">→ ${esc(m.translations.vi)}</span>` : ''}</div></div>` })),
       ...(a.speech || []).map((s) => ({ ts: s.ts, html: `<div class="msg"><span class="tm">${t(s.ts)}</span><div class="bd"><b>${esc(s.name)}</b><span class="badge info">Lời nói</span> ${hl(s.text)}</div></div>` })),
     ].sort((x, y) => x.ts - y.ts);

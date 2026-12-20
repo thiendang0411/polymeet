@@ -2,7 +2,7 @@
    Trang chính chỉ chuyển khung hình; tách người và ghép hình nằm ở camfx-worker.js (luồng riêng). */
 (() => {
   'use strict';
-  const WORKER = '/camfx-worker.js?v=3';
+  const WORKER = '/camfx-worker.js?v=13';
   let can;
   const supported = () => (can ??= typeof Worker === 'function' && typeof OffscreenCanvas === 'function' && typeof createImageBitmap === 'function' && 'captureStream' in HTMLCanvasElement.prototype);
   const needs = (o) => !!o && ((o.bg && o.bg !== 'none') || o.smooth > 0 || o.bright > 0 || o.warm > 0);
@@ -26,13 +26,13 @@
         if (dead) return;
         if (video.readyState < 2 || !video.videoWidth) return setTimeout(send, 60);
         try {
-          const k = Math.min(1, 960 / Math.max(video.videoWidth, video.videoHeight));
-          const b = await createImageBitmap(video, { resizeWidth: Math.round(video.videoWidth * k), resizeHeight: Math.round(video.videoHeight * k) });
+          const k = Math.min(1, (mobile ? 960 : 1280) / Math.max(video.videoWidth, video.videoHeight));
+          const b = await (k < 1 ? createImageBitmap(video, { resizeWidth: Math.round(video.videoWidth * k), resizeHeight: Math.round(video.videoHeight * k) }) : createImageBitmap(video));
           if (dead) return b.close(); w.postMessage({ k: 'frame', b }, [b]);
         } catch { setTimeout(send, 200); }
       };
       // nhịp do luồng riêng báo về, nên chuyển sang thẻ khác hình vẫn chạy
-      send(); return (d) => { if (d.b) { if (canvas.width !== d.b.width || canvas.height !== d.b.height) { canvas.width = d.b.width; canvas.height = d.b.height; } cx.transferFromImageBitmap(d.b); } setTimeout(send, d.b ? Math.max(8, d.wait) : 120); };
+      send(); return (d) => { if (d.b) { if (canvas.width !== d.b.width || canvas.height !== d.b.height) { canvas.width = d.b.width; canvas.height = d.b.height; } cx.transferFromImageBitmap(d.b); } setTimeout(send, d.b ? Math.max(d.wait, 4) : 60); };
     }
 
     let gotFrame = null;

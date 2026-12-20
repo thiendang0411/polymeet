@@ -57,6 +57,8 @@
     settings: '<circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/>',
     download: '<path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4M7 10l5 5 5-5M12 15V3"/>',
     more: '<circle cx="12" cy="5" r="1"/><circle cx="12" cy="12" r="1"/><circle cx="12" cy="19" r="1"/>',
+    poll: '<path d="M5 20v-8M12 20V4M19 20v-5"/><path d="M3 20h18"/>',
+    quiz: '<path d="m3 6 2 2 3-4M3 17l2 2 3-4M12 6h9M12 17h9"/>',
     check: '<path d="M20 6 9 17l-5-5"/>',
     crown: '<path d="m2 7 4 10h12l4-10-5 4-5-7-5 7z"/>',
     full: '<path d="M8 3H5a2 2 0 0 0-2 2v3M21 8V5a2 2 0 0 0-2-2h-3M3 16v3a2 2 0 0 0 2 2h3M16 21h3a2 2 0 0 0 2-2v-3"/>',
@@ -423,7 +425,7 @@
     S.users.clear(); S.msgs.clear(); S.pending.clear(); S.lastMsg = null; S.caps.clear();
     S.me = res.self; S.session = res.session; S.room = res.room; S.joined = true;
     if (S.meeting?.id !== res.meeting?.id) S.minutes = null;
-    S.meeting = res.meeting || null;
+    S.meeting = res.meeting || null; S.quiz = res.quiz || {};
     S.ann = new Map(Object.entries(res.annotations || {}));
     if (res.guestToken) { S.guestToken = res.guestToken; localStorage.setItem(`pm_guest_${S.roomId}`, res.guestToken); }
     for (const u of res.users) S.users.set(u.id, u);
@@ -509,6 +511,7 @@
     applyI18n(); applyMe(); renderRoom(); renderPeople(); renderCallCard(); renderLobby(); renderPins(); renderFiles();
     renderConv();
     updateStage(); applyVolumes(); renderRoles(); renderMinutes(S.minutes);
+    cards.relang();
   }
 
   // ================= room & settings =================
@@ -787,7 +790,7 @@
     $('#menu').classList.add('hidden');
     if ($('#scrim').classList.contains('for-menu')) { $('#scrim').classList.remove('for-menu'); if (!$('#sidebar').classList.contains('open')) $('#scrim').classList.add('hidden'); }
   }
-  document.addEventListener('mousedown', (e) => { if (!e.target.closest?.('#menu') && !e.target.closest('.more') && !e.target.closest('#people li') && !e.target.closest('#cMore')) closeMenu(); });
+  document.addEventListener('mousedown', (e) => { if (!e.target.closest?.('#menu') && !e.target.closest('.more') && !e.target.closest('#people li') && !e.target.closest('#cMore, #btnCards, #cCards, #btnAttach')) closeMenu(); });
   const mod = (action, target, value) => socket.emit('mod', { action, target, value });
   $('#btnMuteAll').onclick = () => {
     openMenu([
@@ -1076,6 +1079,7 @@
     for (const m of S.msgs.values()) if (convOf(m) === S.conv && (S.conv === 'group' || m.type !== 'system')) drawMsg(m);
     scrollMsgs();
     renderConvBar(); renderChatTitle(); renderComposerLock(); renderPins(); updateTabBadge();
+    $('#btnCards').classList.toggle('hidden', S.conv !== 'group');
     $('#pinBar').classList.toggle('in-dm', S.conv !== 'group');
   }
   function renderChatTitle() {
@@ -1204,7 +1208,9 @@
     }
     if (m.type === 'file' && m.file) b.append(renderFile(m));
     if (m.pending && m.progress != null) b.append(h('div', { class: 'up-prog' }, h('i', { style: `width:${Math.round(m.progress * 100)}%` })));
-    if (m.text) {
+    const isCard = !!(m.poll || m.quiz); b.classList.toggle('card', isCard);
+    if (isCard) b.append(cards.render(m));
+    else if (m.text) {
       const tx = displayText(m);
       const cap = h('div', { class: 'txt' });
       if (tx != null) {
@@ -1310,6 +1316,7 @@
     if (m.type === 'file') renderFiles();
     if (m.type === 'system' || isMine(m)) return;
     bumpUnread(m);
+    if (m.poll || m.quiz) cards.announce(m, !chatVisible() || S.conv !== 'group' || document.hidden);
     if (m.dm && !sideShows(convOf(m)) && (convOf(m) !== S.conv || !chatVisible())) toast(t('dm.new', { name: m.name }), { ms: 6000, actions: [[t('dm.view'), () => openConv(convOf(m)), 'accent']] });
     if (isMention(m)) { beep(1046); if (convOf(m) !== S.conv || !chatVisible() || document.hidden) toast(t('chat.mentioned', { name: m.name }), { ms: 6000, actions: [[t('dm.view'), () => { openConv(convOf(m)); setTimeout(() => jumpTo(m.id), 50); }, 'accent']] }); }
     if (document.hidden || convOf(m) !== S.conv || !chatVisible()) { if (convOf(m) === S.conv) S.unseenHere++; }
@@ -1374,7 +1381,7 @@
   socket.on('reactions', ({ id, reactions }) => { const m = S.msgs.get(id); if (m) { m.reactions = reactions; renderReacts(m); } });
   socket.on('msg-deleted', ({ id, delBy }) => {
     const m = S.msgs.get(id); if (!m) return;
-    Object.assign(m, { deleted: true, delBy, text: '', file: null, translations: {}, reactions: {} });
+    Object.assign(m, { deleted: true, delBy, text: '', file: null, poll: null, quiz: null, translations: {}, reactions: {} });
     S.ann.delete(id);
     refreshMsg(m); renderReacts(m); renderFiles(); renderPins();
     if (window.PMAnn?.current() === id) window.PMAnn.close();
@@ -1737,7 +1744,16 @@
   }
 
   // đính kèm
-  $('#btnAttach').onclick = () => $('#fileInput').click();
+  const cards = window.PMCards({
+    S, h, t, icon, socket, toast, avatar, openSheet, closeSheet, amMod, isMine, displayText, requestTranslation,
+    repaint: (m) => { const near = isNearBottom(); refreshMsg(m); if (near) scrollMsgs(); },
+    openChatAt: (m) => { if (!chatVisible()) showChat(true); if (S.conv !== 'group') openConv('group'); closeDrawers(); setTimeout(() => byId(`m-${m.id}`)?.scrollIntoView({ block: 'nearest', behavior: 'smooth' }), 60); },
+  });
+  const cardItems = () => [[icon('poll'), t('pl.new'), () => cards.newPoll()], ...(amMod() ? [[icon('quiz'), t('qz.new'), () => cards.newQuiz()]] : [])];
+  const openCards = (e) => { const l = cardItems(); if (l.length > 1) openMenu(l, e.currentTarget); else l[0][2](); };
+  $('#btnCards').onclick = openCards; $('#cCards').onclick = openCards;
+  // điện thoại: ô soạn tin hẹp nên gộp vào nút đính kèm
+  $('#btnAttach').onclick = (e) => (isMobile() && S.conv === 'group' ? openMenu([[icon('attach'), t('chat.attach'), () => $('#fileInput').click()], ...cardItems()], e.currentTarget) : $('#fileInput').click());
   $('#fileInput').onchange = (e) => { stageFiles([...e.target.files]); e.target.value = ''; };
   input.addEventListener('paste', (e) => { const f = [...(e.clipboardData?.files || [])]; if (f.length) { e.preventDefault(); stageFiles(f); } });
   const chatEl = $('.chat');
@@ -1930,6 +1946,7 @@
       [icon('backdrop'), t('cam.fx'), openCamSetup],
       [icon('captions'), t(S.sttOn ? 'toast.sttOff' : 'toast.sttOn'), () => $('#cStt').click()],
       [icon('smile'), t('call.react'), () => openMenu(['👍', '👏', '❤️', '😂', '😮', '🎉'].map((x) => [x, x, () => socket.emit('emoji', x)]), e.currentTarget)],
+      ...cardItems(),
       [icon('panel'), t('tab.notes'), () => openPanel('notes')],
       [icon('settings'), t('set.title'), openSettings],
     ], e.currentTarget);

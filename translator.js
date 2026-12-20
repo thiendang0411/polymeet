@@ -232,6 +232,31 @@ async function translateDict(dict, to) {
   return out;
 }
 
+/** Dịch một danh sách câu ngắn (phương án bình chọn, câu hỏi trắc nghiệm). Câu nào lỗi thì giữ nguyên bản gốc; lỗi hết thì báo lỗi. */
+async function translateList(list, from, to, { context = '' } = {}) {
+  if (from === to) return [...list];
+  const out = list.map((x) => cacheGet(`${from}|${to}|${context.length}|${x}`)?.t);
+  let todo = list.map((_, i) => i).filter((i) => out[i] === undefined);
+  // bản miễn phí giới hạn số lần gọi: gộp nhiều câu vào một lần, mỗi câu một dòng
+  if (QUALITY[0] === 'gfree' || (!providers.paid && KEYS.gfree)) {
+    const chunks = []; let size = 1e9;
+    for (const i of todo) { const n = list[i].length + 1; if (size + n > 1400 || chunks.at(-1).length >= 40) { chunks.push([]); size = 0; } chunks.at(-1).push(i); size += n; }
+    await Promise.all(chunks.map(async (c) => {
+      try {
+        const lines = (await viaGoogleFree(c.map((i) => list[i].replace(/\s*\n\s*/g, ' ')).join('\n'), from, to)).split('\n');
+        if (lines.length === c.length && lines.every((l) => l.trim())) c.forEach((i, j) => { out[i] = lines[j].trim(); });
+      } catch { /* dịch lại từng câu ở dưới */ }
+    }));
+    todo = todo.filter((i) => out[i] === undefined);
+  }
+  let k = 0, fail = 0, last; const n = todo.length;
+  await Promise.all(Array.from({ length: Math.min(5, n) }, async () => {
+    while (k < n) { const i = todo[k++]; try { out[i] = await translate(list[i], from, to, { mode: 'quality', context }); } catch (e) { out[i] = list[i]; fail++; last = e; } }
+  }));
+  if (n && fail === n && n === list.length) throw last;
+  return out;
+}
+
 // ---------- Nhận ra tiếng thật của câu chữ ----------
 // Người dùng có thể chọn tiếng Việt nhưng gõ tiếng Anh (hoặc ngược lại). Nếu cứ tin ngôn ngữ đã chọn,
 // người cùng ngôn ngữ đó sẽ không được dịch. Hàm này đoán tiếng thật; chỉ hỏi Google khi chữ Latin còn mơ hồ.
@@ -269,4 +294,4 @@ async function detectLang(text, declared) {
   return out;
 }
 
-module.exports = { translate, translateDict, detectLang, providers, reloadKeys, LANG_NAMES };
+module.exports = { translate, translateDict, translateList, detectLang, providers, reloadKeys, LANG_NAMES };

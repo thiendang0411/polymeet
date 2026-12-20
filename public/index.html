@@ -15,7 +15,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;500;600;700&display=swap" rel="stylesheet" />
   <link rel="stylesheet" href="/style.css?v=25" />
-  <link rel="stylesheet" href="/skin.css?v=10" />
+  <link rel="stylesheet" href="/skin.css?v=11" />
   <script type="importmap">{"imports":{"three":"/vendor/three/three.module.js","three/addons/":"/vendor/three-addons/"}}</script>
 </head>
 <body>
@@ -188,6 +188,7 @@
         <button id="cCam" class="cbtn" data-tt="call.cam" data-i="video"></button>
         <button id="cFx" class="cbtn hide-xs" data-tt="cam.fx" data-i="backdrop"></button>
         <button id="cScreen" class="cbtn hide-xs" data-tt="call.present" data-i="screen"></button>
+        <button id="cCards" class="cbtn hide-xs" data-tt="card.menu" data-i="poll"></button>
         <button id="cStt" class="cbtn hide-xs" data-tt="call.stt" data-i="captions"></button>
         <button id="cTts" class="cbtn" data-tt="call.tts" data-i="speaker"></button>
         <button id="cHand" class="cbtn" data-tt="call.hand" data-i="hand"></button>
@@ -238,6 +239,7 @@
           <button type="button" id="btnAttach" class="icon-btn" data-tt="chat.attach" data-i="attach"></button>
           <input type="file" id="fileInput" multiple hidden />
           <textarea id="chatInput" rows="1" data-tp="chat.placeholder" enterkeyhint="send"></textarea>
+          <button type="button" id="btnCards" class="icon-btn hide-xs" data-tt="card.menu" data-i="poll"></button>
           <button type="button" id="btnMention" class="icon-btn hide-xs" data-tt="chat.mention" data-i="at"></button>
           <button type="button" id="btnDictate" class="icon-btn" data-tt="chat.dictate" data-i="mic"></button>
           <button type="button" id="btnVoiceMsg" class="icon-btn" data-tt="chat.voice" data-i="wave"></button>
@@ -400,8 +402,9 @@
   <script src="/screenpen.js?v=3"></script>
   <script src="/ann.js?v=13"></script>
   <script src="/docedit.js?v=11"></script>
-  <script src="/camfx.js?v=2"></script>
-  <script src="/app.js?v=25"></script>
+  <script src="/camfx.js?v=3"></script>
+  <script src="/polls.js?v=1"></script>
+  <script src="/app.js?v=26"></script>
   <script type="module" src="/scene/studio.js?v=5"></script>
 </body>
 </html>
