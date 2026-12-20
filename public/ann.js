@@ -10,6 +10,17 @@
   const NS = 'http://www.w3.org/2000/svg';
   const sv = (tag, attrs = {}) => { const e = document.createElementNS(NS, tag); for (const [k, v] of Object.entries(attrs)) if (v != null) e.setAttribute(k, v); return e; };
   const pairs = (p) => { const out = []; for (let i = 0; i + 1 < p.length; i += 2) out.push(`${p[i]},${p[i + 1]}`); return out.join(' '); };
+  // biểu tượng công cụ: nét mảnh, cùng một kiểu
+  const GL = {
+    pan: '<path d="M12 3v18M3 12h18M12 3 9.5 5.5M12 3l2.5 2.5M12 21l-2.5-2.5M12 21l2.5-2.5M3 12l2.5-2.5M3 12l2.5 2.5M21 12l-2.5-2.5M21 12l-2.5 2.5"/>',
+    pen: '<path d="m4 20 1-4L16.5 4.500a2.100 2.100 0 0 1 3 3L8 19z"/>', hl: '<path d="m9 14 6-9 5 3.500-6 9zM9 14l-2 4h6l1-.500M4 21h16"/>', line: '<path d="M5 19 19 5"/>',
+    arrow: '<path d="M6 18 18 6M9 6h9v9"/>', rect: '<rect x="4" y="6" width="16" height="12" rx="1.500"/>', ellipse: '<ellipse cx="12" cy="12" rx="8.500" ry="6.500"/>', text: '<path d="M5 7V5h14v2M12 5v14M9 19h6"/>',
+    pin: '<path d="M12 21s7-6.200 7-11.500a7 7 0 0 0-14 0C5 14.800 12 21 12 21z"/><circle cx="12" cy="9.500" r="2.300"/>', area: '<path d="M4 8V5h3M17 5h3v3M20 16v3h-3M7 19H4v-3M9 12h6"/>', fix: '<path d="M4 12h9M4 7h16M4 17h6M14 19l5.500-5.500 2 2L16 21h-2z"/>',
+    laser: '<circle cx="12" cy="12" r="2.600" fill="currentColor"/><path d="M12 3v3M12 18v3M3 12h3M18 12h3M5.600 5.600l2.100 2.100M16.300 16.300l2.100 2.100M18.400 5.600l-2.100 2.100M7.700 16.300l-2.100 2.100"/>', eraser: '<path d="m8 20-4.500-4.500a1.500 1.500 0 0 1 0-2.100L13 4l7 7-9 9zM8.500 8.500l7 7M8 20h12"/>',
+    undo: '<path d="M8 5 4 9l4 4M4 9h10a6 6 0 0 1 0 12h-3"/>', clear: '<path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13"/>',
+    margin: '<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M15 4v16M17.500 9h1M17.500 13h1"/>', ai: '<path d="M11 4l1.800 5.200L18 11l-5.200 1.800L11 18l-1.800-5.200L4 11l5.200-1.800zM18.500 16v4M16.500 18h4"/>', revise: '<path d="M7 3h7l5 5v13H7zM14 3v5h5M10 13h6M10 17h4"/>', present: '<rect x="3" y="4" width="18" height="12" rx="2"/><path d="M8 21l4-5 4 5"/>', notes: '<path d="M21 14a2 2 0 0 1-2 2H8l-4 4V6a2 2 0 0 1 2-2h13a2 2 0 0 1 2 2z"/>',
+  };
+  const gl = (n) => `<svg viewBox="0 0 24 24" width="1.25em" height="1.25em" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${GL[n]}</svg>`;
   const COLORS = ['#ff3b30', '#ff9f0a', '#ffd60a', '#34c759', '#0a84ff', '#af52de', '#1d1d1f', '#ffffff'];
   const SIZES = [3, 6, 12];
   const NOTE_TOOLS = new Set(['pin', 'area', 'fix']);
@@ -137,7 +148,7 @@
     const loading = h('div', { class: 'an-loading' }, h('span', { class: 'spin' }), h('span', {}, t('ann.loading')));
     const followBar = h('div', { class: 'an-follow glass hidden' });
     const view = h('div', { class: `an-view tool-${E.tool}${pdf ? ' doc' : ''}` }, world, linesSvg, cardsLayer, followBar, loading);
-    const toolBtns = TOOLS.map(([k, ic, key, kb]) => h('button', { class: `an-tool${k === E.tool ? ' on' : ''}${NOTE_TOOLS.has(k) ? ' note' : ''}`, 'data-tool': k, title: `${t(key)} (${kb})`, onclick: () => setTool(k) }, h('span', { class: 'e' }, ic), h('small', {}, t(key))));
+    const toolBtns = TOOLS.map(([k, ic, key, kb]) => h('button', { class: `an-tool${k === E.tool ? ' on' : ''}${NOTE_TOOLS.has(k) ? ' note' : ''}`, 'data-tool': k, title: `${t(key)} (${kb})`, onclick: () => setTool(k) }, h('span', { class: 'e', html: gl(k) }), h('small', {}, t(key))));
     const colorBtns = COLORS.map((c) => h('button', { class: `an-color${c === E.color ? ' on' : ''}`, style: `--c:${c}`, title: c, onclick: () => { E.color = c; colorBtns.forEach((b) => b.classList.toggle('on', b.title === c)); } }));
     const sizeBtns = SIZES.map((sz, i) => h('button', { class: `an-size${i === E.size ? ' on' : ''}`, title: t('ann.size'), onclick: () => { E.size = i; sizeBtns.forEach((b, j) => b.classList.toggle('on', j === i)); } }, h('i', { style: `width:${sz + 3}px;height:${sz + 3}px` })));
     const zoomLbl = h('span', { class: 'an-zl' }, '100%');
@@ -151,30 +162,30 @@
       h('div', { class: 'an-side-head' }, h('b', {}, t('ann.notes')), countEls[1], h('button', { class: 'icon-btn sm', html: icon('x'), onclick: () => toggleSide(false) })),
       h('div', { class: 'an-filter' }, ...filterBtns),
       h('p', { class: 'hint' }, t(canEdit ? 'ann.notesHint' : 'ann.readOnly')), sideList);
-    const marginBtn = h('button', { class: `btn sm hide-xs${E.margin ? ' on' : ''}`, title: t('ann.marginHint'), onclick: () => { E.margin = !E.margin; marginBtn.classList.toggle('on', E.margin); layoutCards(); } }, '🗒️ ', h('span', { class: 'lbl' }, t('ann.margin')));
-    const aiBtn = pdf && canEdit ? h('button', { class: 'btn sm ai', title: t('ann.aiHint'), onclick: () => aiReview() }, '✨ ', h('span', { class: 'hide-xs' }, t('ann.ai'))) : '';
-    const reviseBtn = pdf && ctx.canClear(m) ? h('button', { class: 'btn sm hide-xs', title: t('ann.reviseHint'), onclick: () => revise() }, '📄 ', h('span', { class: 'lbl' }, t('ann.revise'))) : '';
+    const marginBtn = h('button', { class: `btn sm hide-xs${E.margin ? ' on' : ''}`, title: t('ann.marginHint'), onclick: () => { E.margin = !E.margin; marginBtn.classList.toggle('on', E.margin); layoutCards(); } }, h('span', { html: gl('margin') }), h('span', { class: 'lbl' }, t('ann.margin')));
+    const aiBtn = pdf && canEdit ? h('button', { class: 'btn sm ai', title: t('ann.aiHint'), onclick: () => aiReview() }, h('span', { html: gl('ai') }), h('span', { class: 'hide-xs' }, t('ann.ai'))) : '';
+    const reviseBtn = pdf && ctx.canClear(m) ? h('button', { class: 'btn sm hide-xs', title: t('ann.reviseHint'), onclick: () => revise() }, h('span', { html: gl('revise') }), h('span', { class: 'lbl' }, t('ann.revise'))) : '';
     const aiBar = h('div', { class: 'an-aibar glass hidden' }, h('span', { class: 'spin' }), h('span', {}, ''));
     // khung chat nhóm bên phải để vừa thảo luận vừa sửa (máy tính; bật/tắt, kéo mép để chỉnh độ rộng)
     const chatOn = () => (localStorage.getItem('pm.wb-chat') ?? (innerWidth < 1000 ? '0' : '1')) !== '0'; // iPad dọc: mặc định ẩn để đủ chỗ
     const setChat = (on) => { document.body.classList.toggle('wb-chat', on); chatBtn.classList.toggle('on', on); localStorage.setItem('pm.wb-chat', on ? '1' : '0'); setTimeout(() => dispatchEvent(new Event('resize')), 30); };
     const chatBtn = h('button', { class: `btn sm hide-xs${chatOn() ? ' on' : ''}`, title: t('ann.chatHint'), onclick: () => setChat(!document.body.classList.contains('wb-chat')) }, h('span', { html: icon('chat') }), h('span', { class: 'lbl' }, t('ann.chat')));
     document.body.classList.toggle('wb-chat', chatOn());
-    const presentBtn = h('button', { class: 'btn sm', title: t('ann.presentHint'), onclick: () => setPresenting(!E.presenting) }, '📡 ', h('span', { class: 'hide-xs' }, t('ann.present')));
+    const presentBtn = h('button', { class: 'btn sm', title: t('ann.presentHint'), onclick: () => setPresenting(!E.presenting) }, h('span', { html: gl('present') }), h('span', { class: 'hide-xs' }, t('ann.present')));
 
     root.replaceChildren(
       h('div', { class: 'an-head glass' },
-        h('div', { class: 'an-title' }, h('b', {}, `${pdf ? '📕' : '🖼️'} ${m.file.name}`), h('small', {}, `${t('ann.title')} · ${m.name}`)),
+        h('div', { class: 'an-title' }, h('b', {}, m.file.name), h('small', {}, `${t('ann.title')} · ${m.name}`)),
         viewersEl,
         h('div', { class: 'an-actions' },
           aiBtn, reviseBtn, chatBtn, presentBtn, marginBtn,
-          h('button', { class: 'btn sm', onclick: () => toggleSide() }, '💬 ', h('span', { class: 'hide-xs' }, t('ann.notes')), ' ', countEls[0]),
+          h('button', { class: 'btn sm', onclick: () => toggleSide() }, h('span', { html: gl('notes') }), h('span', { class: 'hide-xs' }, t('ann.notes')), ' ', countEls[0]),
           h('button', { class: 'btn sm hide-xs', title: t(pdf ? 'ann.print' : 'ann.download'), onclick: pdf ? printExport : download }, h('span', { html: icon('download') }), h('span', { class: 'lbl' }, t(pdf ? 'ann.print' : 'ann.download'))),
           h('button', { class: 'btn sm accent', title: t('ann.summaryHint'), onclick: sendSummary }, h('span', { html: icon('send') }), h('span', { class: 'hide-xs' }, t('ann.summary'))),
           h('button', { class: 'icon-btn', title: t('ann.minimize'), html: icon('minus'), onclick: () => setMini(true) }),
           h('button', { class: 'icon-btn', title: t('common.close'), html: icon('x'), onclick: close }))),
       h('div', { class: 'an-mini glass', onclick: (e) => { if (!e.target.closest('.x')) setMini(false); } },
-        h('span', { class: 'ic' }, pdf ? '📕' : '🖼️'),
+        h('span', { class: 'ic' }, pdf ? 'PDF' : 'IMG'),
         h('div', { class: 'tx' }, h('b', {}, m.file.name), h('small', {}, t('ann.miniHint'))),
         h('button', { class: 'btn sm accent' }, t('ann.restore')),
         h('button', { class: 'icon-btn sm x', title: t('common.close'), html: icon('x'), onclick: close })),
@@ -182,8 +193,8 @@
         h('div', { class: 'an-tools glass' },
           ...toolBtns, h('hr'),
           ...(canEdit ? [h('div', { class: 'an-colors' }, ...colorBtns), h('div', { class: 'an-sizes' }, ...sizeBtns), h('hr'),
-            h('button', { class: 'an-tool', title: `${t('ann.undo')} (Ctrl+Z)`, onclick: undo }, h('span', { class: 'e' }, '↩️'), h('small', {}, t('ann.undo')))] : []),
-          ctx.canClear(m) ? h('button', { class: 'an-tool bad', title: t('ann.clear'), onclick: clearAll }, h('span', { class: 'e' }, '🗑️'), h('small', {}, t('ann.clear'))) : ''),
+            h('button', { class: 'an-tool', title: `${t('ann.undo')} (Ctrl+Z)`, onclick: undo }, h('span', { class: 'e', html: gl('undo') }), h('small', {}, t('ann.undo')))] : []),
+          ctx.canClear(m) ? h('button', { class: 'an-tool bad', title: t('ann.clear'), onclick: clearAll }, h('span', { class: 'e', html: gl('clear') }), h('small', {}, t('ann.clear'))) : ''),
         view, side, aiBar),
       h('div', { class: 'an-zoom glass' },
         ...(pdf ? [h('button', { title: t('ann.prevPage'), onclick: () => gotoPage(curPage() - 1) }, '‹'), pageLbl, h('button', { title: t('ann.nextPage'), onclick: () => gotoPage(curPage() + 1) }, '›'), h('i', { class: 'sep' })] : []),

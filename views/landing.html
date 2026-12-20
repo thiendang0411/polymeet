@@ -7,18 +7,19 @@
   <meta name="description" content="{{lp.sub}}" />
   <meta property="og:title" content="PolyMeet: {{lp.h1}}" /><meta property="og:description" content="{{lp.sub}}" />
   <meta property="og:type" content="website" /><meta property="og:url" content="{{ORIGIN}}/" /><meta property="og:image" content="{{ORIGIN}}/icons/icon-512.png" />
-  <meta name="theme-color" content="#ffffff" />
+  <meta name="theme-color" content="#f5f6f8" />
   <meta name="apple-mobile-web-app-title" content="PolyMeet" />
   <link rel="manifest" href="/manifest.webmanifest" /><link rel="icon" href="/icons/icon-192.png" /><link rel="apple-touch-icon" href="/icons/apple-touch-icon.png" />
   {{ALTERNATES}}<link rel="alternate" hreflang="x-default" href="{{ORIGIN}}/" />
   <link rel="preconnect" href="https://fonts.googleapis.com" /><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="/site/landing.css?v=1" />
+  <link rel="stylesheet" href="/site/landing.css?v=4" />
+  <script type="importmap">{"imports":{"three":"/vendor/three/three.module.js","three/addons/":"/vendor/three-addons/"}}</script>
 </head>
 <body>
   <a class="skip" href="#main">{{lp.skip}}</a>
-  <header class="top">
-    <div class="wrap">
+  <header class="top glass">
+    <div class="bar">
       <a class="brand" href="/"><span>P</span>PolyMeet</a>
       <details class="langs-menu">
         <summary><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><circle cx="12" cy="12" r="10"/><path d="M2 12h20M12 2a15 15 0 0 1 0 20M12 2a15 15 0 0 0 0 20"/></svg><span><small lang="en">Choose language</small><b lang="{{WANT}}">{{NATIVE}}</b></span></summary>
@@ -29,22 +30,23 @@
   </header>
 
   <main id="main">
-    <section class="hero wrap">
-      <h1>{{lp.h1}}</h1>
-      <div>
+    <section class="hero">
+      <div class="wrap"><div class="say">
+        <h1>{{lp.h1}}</h1>
         <p>{{lp.sub}}</p>
         <div class="acts"><a class="cta big" href="/app">{{home.create}}</a><a class="txt" href="#how">{{lp.seeHow}}</a></div>
-      </div>
+      </div></div>
+      <canvas data-scene="hero" aria-hidden="true"></canvas>
     </section>
 
     <section class="film-band" aria-label="{{lp.filmLabel}}">
-      <div class="wrap film">
+      <div class="wrap"><div class="film">
         <canvas role="img" aria-label="{{lp.filmAlt}}"></canvas>
         <div class="f-bar" dir="ltr">
           <button type="button" class="f-play"><svg class="i-play" viewBox="0 0 24 24" width="22" height="22" fill="currentColor" aria-hidden="true"><path d="M7 4.5v15l13-7.5z"/></svg><svg class="i-pause" viewBox="0 0 24 24" width="22" height="22" fill="currentColor" aria-hidden="true"><path d="M6 4h4v16H6zM14 4h4v16h-4z"/></svg></button>
           <input type="range" min="0" value="0" aria-label="{{lp.filmLabel}}" /><span class="f-time"></span>
         </div>
-      </div>
+      </div></div>
     </section>
 
     <section class="wrap same">
@@ -93,11 +95,20 @@
       </div>
     </section>
 
-    <section class="last"><div class="wrap"><h2>{{film.end}}</h2><a class="cta big" href="/app">{{home.create}}</a></div></section>
+    <section class="wrap contact" id="contact"><div class="pane">
+      <div><h2>{{lp.contactT}}</h2><p>{{lp.contactP}}</p><a class="cta big" href="/app">{{home.create}}</a></div>
+      <dl>
+        <div><dt>{{create.company}}</dt><dd>Orient Stork</dd></div>
+        <div><dt>Hotline</dt><dd><a href="tel:+84969041411" dir="ltr">0969 041 411</a></dd></div>
+        <div><dt>Email</dt><dd><a href="mailto:thdang1184@gmail.com">thdang1184@gmail.com</a></dd></div>
+        <div><dt>{{lp.contactChat}}</dt><dd><span dir="ltr">0932 636 796</span><div class="apps"><a href="https://zalo.me/0932636796" target="_blank" rel="noopener">Zalo</a><a href="https://wa.me/84932636796" target="_blank" rel="noopener">WhatsApp</a><a href="viber://chat?number=%2B84932636796">Viber</a><a href="https://t.me/+84932636796" target="_blank" rel="noopener">Telegram</a></div></dd></div>
+      </dl>
+    </div></section>
   </main>
-  <footer class="wrap"><a class="brand" href="/"><span>P</span>PolyMeet</a><p>{{lp.foot}}</p></footer>
+  <footer class="wrap"><a class="brand" href="/"><span>P</span>PolyMeet</a><p>© 2026 Orient Stork</p></footer>
   <script type="application/json" id="filmText">{{FILM}}</script>
-  <script src="/site/film.js?v=1"></script>
-  <script src="/site/landing.js?v=1"></script>
+  <script src="/site/film.js?v=2"></script>
+  <script src="/site/landing.js?v=2"></script>
+  <script type="module" src="/scene/studio.js?v=4"></script>
 </body>
 </html>

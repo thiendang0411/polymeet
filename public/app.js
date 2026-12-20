@@ -26,6 +26,7 @@
 
   // ================= icons =================
   const ICONS = {
+    wave: '<path d="M3 10v4M7 7v10M11 4v16M15 8v8M19 6v12M22 11v2"/>',
     sparkle: '<path d="M12 3l1.9 5.1L19 10l-5.1 1.9L12 17l-1.9-5.1L5 10l5.1-1.9z"/><path d="M19 3v4M21 5h-4"/>',
     mail: '<rect x="2" y="4" width="20" height="16" rx="2"/><path d="m22 7-10 6L2 7"/>',
     attach: '<path d="m21.4 11.1-9.2 9.2a6 6 0 0 1-8.5-8.5l9.2-9.2a4 4 0 0 1 5.7 5.7l-9.2 9.2a2 2 0 0 1-2.8-2.8l8.5-8.5"/>',
@@ -120,6 +121,7 @@
 
   const standalone = () => matchMedia('(display-mode: standalone)').matches || navigator.standalone === true; // đang chạy như ứng dụng đã cài
 
+  const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
   // ================= state =================
   const PREFS_DEFAULT = { tts: true, listen: 'speaker', myVoice: '', origVol: 20, rate: 115, showOrig: true, subSize: 'm', v2: true };
   const savedPrefs = JSON.parse(localStorage.getItem('pm_prefs') || '{}');
@@ -454,7 +456,7 @@
       const mm = Math.floor(left / 60000), ss = Math.floor((left % 60000) / 1000);
       const txt = `${mm}:${String(ss).padStart(2, '0')}`;
       $('#clockTime').textContent = txt;
-      pill.textContent = '⏱ ' + txt;
+      pill.textContent = txt;
       const warn = left <= 60000, soon = left <= 5 * 60000;
       card.classList.toggle('warn', warn); card.classList.toggle('soon', soon && !warn);
       pill.classList.toggle('warn', warn); pill.classList.toggle('soon', soon && !warn);
@@ -652,7 +654,7 @@
     const list = [...S.users.values()].sort((a, b) => rank(a) - rank(b) || (b.inCall - a.inCall) || a.joinedAt - b.joinedAt);
     for (const u of list) {
       const st = h('span', { class: 'st' });
-      if (u.hand) st.append('✋');
+      if (u.hand) st.append(h('span', { class: 'ic-hand', html: icon('hand') }));
       if (S.localMuted.has(u.uid)) st.append(h('span', { class: 'ic-off', title: t('menu.localMuted'), html: icon('volumeX') }));
       if (u.inCall) {
         st.append(h('span', { class: u.mic ? 'ic-ok' : 'ic-off', html: icon(u.micLocked ? 'lock' : u.mic ? 'mic' : 'micOff') }));
@@ -1201,7 +1203,7 @@
     const slot = $('.lgslot', el);
     slot.replaceChildren(srcOf(m) !== S.lang && m.text ? h('span', { class: 'lg' }, `${srcOf(m)} → ${S.lang}`) : '');
     if (m.pending && !m.progress) slot.append(h('span', { class: 'sending-tag' }, '•••'));
-    if (S.room?.pins.includes(m.id)) slot.append(h('span', { class: 'pinned-tag' }, `📌 ${t('chat.pinned')}`));
+    if (S.room?.pins.includes(m.id)) slot.append(h('span', { class: 'pinned-tag' }, h('span', { html: icon('pin') }), t('chat.pinned')));
   }
   // văn bản: tô sáng @tên và biến liên kết thành link bấm được
   function rich(text) {
@@ -1232,7 +1234,7 @@
       });
     }, Date.now() - m.ts < 4000 ? 2500 : 0);
   }
-  const fileIcon = (mime) => (/pdf/.test(mime) ? '📕' : /zip|rar|7z/.test(mime) ? '🗜️' : /sheet|excel|csv/.test(mime) ? '📊' : /word|document/.test(mime) ? '📄' : /presentation|powerpoint/.test(mime) ? '📽️' : /audio/.test(mime) ? '🎵' : /video/.test(mime) ? '🎬' : '📁');
+  const fileIcon = (mime) => (/pdf/.test(mime) ? 'PDF' : /zip|rar|7z/.test(mime) ? 'ZIP' : /sheet|excel|csv/.test(mime) ? 'XLS' : /word|document/.test(mime) ? 'DOC' : /presentation|powerpoint/.test(mime) ? 'PPT' : /audio/.test(mime) ? 'MP3' : /video/.test(mime) ? 'MP4' : /image/.test(mime) ? 'IMG' : 'FILE');
   const openImg = (src) => { $('#lightbox img').src = src; $('#lightbox').classList.remove('hidden'); };
   $('#lightbox').onclick = () => $('#lightbox').classList.add('hidden');
   function renderFile(m) {
@@ -1394,7 +1396,7 @@
   });
   function renderPins() {
     const list = (S.room?.pins || []).map((id) => S.msgs.get(id)).filter((m) => m && !m.deleted).reverse();
-    const label = (m) => displayText(m) || m.text || (m.file ? `📎 ${m.file.name}` : '');
+    const label = (m) => displayText(m) || m.text || (m.file ? m.file.name : '');
     $('#pinBar').classList.toggle('hidden', !list.length || S.conv !== 'group');
     if (list.length) $('#pinText').textContent = `${list[0].name}: ${label(list[0])}`;
     $('#pinBar').onclick = (e) => { if (e.target.closest('#pinAll')) return; jumpTo(list[0]?.id); };
@@ -1410,11 +1412,11 @@
     const others = files.filter((m) => !/^image\//.test(m.file.mime));
     $('#gallery').replaceChildren(...imgs.map((m) => h('button', { class: 'g-item', onclick: () => openAnnotator(m) },
       h('img', { src: m.localUrl || m.file.url, alt: m.file.name, loading: 'lazy', decoding: 'async' }),
-      S.ann.get(m.id)?.length ? h('i', { class: 'badge' }, `✏️ ${S.ann.get(m.id).length}`) : '',
+      S.ann.get(m.id)?.length ? h('i', { class: 'badge' }, String(S.ann.get(m.id).length)) : '',
       m.dm ? h('i', { class: 'badge dm' }, '🔒') : '')));
     $('#fileList').replaceChildren(...(others.length ? others.map((m) => {
       const a = h('a', { class: 'list-item file-card', href: m.file.url, download: m.file.name, target: '_blank', rel: 'noopener' },
-        h('span', { class: 'ic' }, m.file.voice ? '🎙️' : fileIcon(m.file.mime)),
+        h('span', { class: 'ic' }, m.file.voice ? 'MP3' : fileIcon(m.file.mime)),
         h('span', {}, m.file.voice ? t('files.voice') : m.file.name, h('small', {}, `${m.name} · ${fmtSize(m.file.size)} · ${fmtTime(m.ts)}`)));
       if (window.PMDoc?.isOffice(m.file)) return h('div', { class: 'doc-row' }, a, h('button', { class: 'btn sm', title: t('de.openHint'), onclick: () => openDoc(m) }, h('span', { html: icon('edit') }), t('de.open')));
       if (!window.PMAnn?.isPdf(m.file)) return a;
@@ -1532,7 +1534,7 @@
   });
   input.addEventListener('blur', () => setTimeout(hideMentionPop, 150));
   $('#chatForm').onsubmit = (e) => {
-    e.preventDefault();
+    e.preventDefault(); setDictate(false);
     if (input.disabled) return;
     const text = input.value.trim();
     if (!text && !S.staged.length) return;
@@ -1728,6 +1730,30 @@
   chatEl.addEventListener('dragover', (e) => e.preventDefault());
   chatEl.addEventListener('drop', (e) => { e.preventDefault(); dragDepth = 0; $('#dropZone').classList.add('hidden'); stageFiles([...(e.dataTransfer?.files || [])]); });
   let recorder = null, chunks = [], recStart = 0;
+  // ----- nói thay gõ: lời nói hiện thành chữ trong ô nhập, sửa được trước khi gửi -----
+  /** Nghe và trả chữ về liên tục; trả về hàm dừng */
+  function listen(onText, onEnd) {
+    let done = '', live = true, r = null;
+    const inCallStt = !!rec; if (inCallStt) stopStt(); // trình duyệt chỉ nghe được một luồng
+    const start = () => {
+      r = new SR(); r.lang = BCP47[S.lang] || S.lang; r.continuous = true; r.interimResults = true;
+      r.onresult = (e) => { let tmp = ''; for (let i = e.resultIndex; i < e.results.length; i++) { const x = e.results[i][0].transcript; if (e.results[i].isFinal) done = `${done} ${x.trim()}`.trim(); else tmp += x; } onText(`${done} ${tmp.trim()}`.trim()); };
+      r.onerror = (e) => { if (/not-allowed|service-not-allowed|audio-capture/.test(e.error)) { live = false; onEnd?.('denied'); } };
+      r.onend = () => { if (live) setTimeout(() => live && start(), 120); };
+      try { r.start(); } catch { live = false; onEnd?.('fail'); }
+    };
+    start();
+    return () => { live = false; try { r?.stop(); } catch { /* */ } if (inCallStt) setTimeout(startStt, 400); };
+  }
+  let stopDictate = null;
+  function setDictate(on) {
+    if (!on) { if (!stopDictate) return; stopDictate(); stopDictate = null; $('#btnDictate').classList.remove('rec'); $('#btnDictate').setAttribute('aria-pressed', 'false'); return; }
+    const base = input.value.trimEnd();
+    $('#btnDictate').classList.add('rec'); $('#btnDictate').setAttribute('aria-pressed', 'true'); toast(t('chat.dictating'));
+    stopDictate = listen((x) => { if (!stopDictate) return; input.value = base ? `${base} ${x}` : x; autoGrow(); }, (why) => { setDictate(false); toast(t(why === 'denied' ? 'err.sttDenied' : 'err.noStt')); });
+  }
+  $('#btnDictate').classList.toggle('hidden', !SR);
+  $('#btnDictate').onclick = () => setDictate(!stopDictate);
   $('#btnVoiceMsg').onclick = async () => {
     if (recorder) { recorder.stop(); return; }
     if (!window.MediaRecorder) return toast(t('err.noRecord'));
@@ -1735,16 +1761,19 @@
     try { track = S.micTrack ? S.micTrack.clone() : (await navigator.mediaDevices.getUserMedia({ audio: true })).getAudioTracks()[0]; }
     catch { return toast(t('err.noMic')); }
     track.enabled = true; chunks = []; recStart = Date.now();
+    // máy tính: vừa ghi âm vừa chuyển thành chữ, nhờ đó tin thoại cũng được dịch cho người nhận
+    setDictate(false); let said = ''; const stopSaid = SR && !noHover() ? listen((x) => { said = x; }) : null;
     recorder = new MediaRecorder(new MediaStream([track]));
     recorder.ondataavailable = (e) => e.data.size && chunks.push(e.data);
-    recorder.onstop = () => {
+    recorder.onstop = async () => {
       track.stop();
-      $('#btnVoiceMsg').classList.remove('rec'); setIcon($('#btnVoiceMsg'), 'mic');
+      $('#btnVoiceMsg').classList.remove('rec'); setIcon($('#btnVoiceMsg'), 'wave');
       const dur = (Date.now() - recStart) / 1000, type = recorder.mimeType || 'audio/webm';
-      recorder = null;
+      recorder = null; stopSaid?.();
       if (dur < 0.8) return toast(t('toast.tooShort'));
+      if (stopSaid) await new Promise((r) => setTimeout(r, 700)); // chờ mấy chữ cuối
       const ext = type.includes('mp4') ? 'm4a' : type.includes('ogg') ? 'ogg' : 'webm';
-      sendFile({ file: new File(chunks, `voice-${Date.now()}.${ext}`, { type }) }, '', [], { voice: true });
+      sendFile({ file: new File(chunks, `voice-${Date.now()}.${ext}`, { type }) }, said, [], { voice: true });
     };
     recorder.start();
     $('#btnVoiceMsg').classList.add('rec'); setIcon($('#btnVoiceMsg'), 'stop');
@@ -1760,7 +1789,7 @@
     const shapes = S.ann.get(m.id) || [];
     if (!shapes.length || !m.file?.w) return;
     const svg = window.PMAnn.svg(shapes, m.file.w, m.file.h, annText); svg.classList.add('ann-ov');
-    wrap.append(svg, h('span', { class: 'ann-count' }, `✏️ ${shapes.length}`));
+    wrap.append(svg, h('span', { class: 'ann-count' }, h('span', { html: icon('edit') }), String(shapes.length)));
   }
   const annCtx = {
     socket, t, h, icon, toast, avatar, annText,
@@ -1884,7 +1913,6 @@
     ], e.currentTarget);
   };
   const ICE = { iceServers: [{ urls: ['stun:stun.l.google.com:19302', 'stun:stun1.l.google.com:19302'] }] };
-  const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
 
   async function joinCall() {
     if (!window.isSecureContext) return toast(t('err.https'));
@@ -1968,7 +1996,7 @@
     tile.classList.toggle('screen', isMe && S.screenOn);
     tile.classList.toggle('local-muted', S.localMuted.has(u.uid));
     const hand = $('.hand', tile);
-    if (u.hand && !hand) tile.append(h('div', { class: 'hand' }, '✋'));
+    if (u.hand && !hand) tile.append(h('div', { class: 'hand', html: icon('hand') }));
     if (!u.hand && hand) hand.remove();
   }
   function layoutGrid() {
@@ -2109,12 +2137,12 @@
     if (!S.screenOn) forEachPeer(applyLocalTracks);
     refreshLocalVideo(); socket.emit('update-me', { cam: on }); refreshControls();
   }
-  async function setScreen(on) {
+  async function setScreen(on, ready) {
     if (on) {
       if (!navigator.mediaDevices.getDisplayMedia) return toast(t('err.noScreen'));
       if (!S.room.settings.allowShare && !amMod()) return toast(t('err.shareNotAllowed'));
       try {
-        S.screenTrack = (await navigator.mediaDevices.getDisplayMedia({ video: { frameRate: { ideal: 15, max: 30 } }, audio: false })).getVideoTracks()[0];
+        S.screenTrack = (ready || await navigator.mediaDevices.getDisplayMedia({ video: { frameRate: { ideal: 15, max: 30 } }, audio: false })).getVideoTracks()[0];
         S.screenTrack.contentHint = 'detail';
         S.screenTrack.onended = () => setScreen(false);
       } catch { return; }
@@ -2137,6 +2165,25 @@
   $('#cMic').onclick = () => setMic(!(S.micOn && S.micTrack));
   $('#cCam').onclick = () => setCam(!S.camOn);
   $('#cScreen').onclick = () => setScreen(!S.screenOn);
+  // chia sẻ màn hình một chạm: xin màn hình trước (trình duyệt chỉ cho phép ngay sau cú bấm), rồi mới vào cuộc gọi
+  $('#btnShareNow').classList.toggle('hidden', !navigator.mediaDevices?.getDisplayMedia);
+  $('#btnShareNow').onclick = async () => {
+    if (S.inCall) return setScreen(!S.screenOn);
+    if (!S.room?.settings.allowShare && !amMod()) return toast(t('err.shareNotAllowed'));
+    let st; try { st = await navigator.mediaDevices.getDisplayMedia({ video: { frameRate: { ideal: 15, max: 30 } }, audio: false }); } catch { return; }
+    await joinCall();
+    if (!S.inCall) return st.getTracks().forEach((x) => x.stop());
+    setScreen(true, st);
+  };
+  // giữ phím cách để nói, thả ra thì tắt mic lại
+  let ptt = false;
+  const typingIn = (el) => el?.closest?.('input, textarea, select, button, [contenteditable]');
+  addEventListener('keydown', (e) => {
+    if (e.code !== 'Space' || e.repeat || ptt || !S.inCall || S.micLocked || S.micOn || typingIn(e.target) || document.body.classList.contains('annot-open')) return;
+    e.preventDefault(); ptt = true; setMic(true); toast(t('call.ptt'));
+  });
+  const pttOff = () => { if (ptt) { ptt = false; setMic(false); } };
+  addEventListener('keyup', (e) => { if (e.code === 'Space') pttOff(); }); addEventListener('blur', pttOff);
   $('#cHand').onclick = () => { S.handOn = !S.handOn; socket.emit('update-me', { hand: S.handOn }); refreshControls(); };
   $('#cStt').onclick = () => {
     if (!SR) return toast(t('err.noStt'));
@@ -2362,7 +2409,7 @@
         ? h('div', { class: 'mn-tasks' }, ...d.tasks.map((x, i) => h('div', { class: `mn-task${x.owner && x.owner === S.me?.name ? ' mine' : ''}` },
             h('span', { class: 'n' }, i + 1),
             h('div', {}, h('div', { class: 'tk' }, x.task),
-              h('div', { class: 'tm' }, h('span', { class: 'own' }, x.owner ? `@${x.owner}` : t('mn.unassigned')), x.deadline ? h('span', {}, `⏱ ${x.deadline}`) : '', h('span', { class: `pr ${x.priority}` }, pr[x.priority] || x.priority))))))
+              h('div', { class: 'tm' }, h('span', { class: 'own' }, x.owner ? `@${x.owner}` : t('mn.unassigned')), x.deadline ? h('span', {}, `${x.deadline}`) : '', h('span', { class: `pr ${x.priority}` }, pr[x.priority] || x.priority))))))
         : h('p', { class: 'mn-none' }, t('mn.none'))),
       d.open_issues?.length ? sec(t('mn.open'), ul(d.open_issues)) : '',
       d.next_steps ? sec(t('mn.next'), h('p', {}, d.next_steps)) : '');
@@ -2438,10 +2485,10 @@
         h('label', { class: 'tk-cb' }, cb, h('span')),
         h('div', { class: 'tk-main' }, h('div', { class: 'tk' }, x.task),
           h('div', { class: 'tm' }, h('span', { class: 'own' }, x.owner ? `@${x.owner}` : t('mn.unassigned')),
-            dueText(x) ? h('span', { class: `due${late ? ' late' : soon ? ' soon' : ''}` }, `⏱ ${dueText(x)}${late ? ` · ${t('tk.late')}` : ''}`) : '',
+            dueText(x) ? h('span', { class: `due${late ? ' late' : soon ? ' soon' : ''}` }, `${dueText(x)}${late ? ` · ${t('tk.late')}` : ''}`) : '',
             x.email ? h('span', { class: 'ch', title: x.email, html: icon('mail') }) : '',
             x.phone ? h('span', { class: 'ch zalo', title: `Zalo ${x.phone}` }, 'Zalo') : '',
-            x.remindedAt ? h('span', { class: 'ch ok', title: t('tk.reminded') }, '🔔') : '')),
+            x.remindedAt ? h('span', { class: 'ch ok', title: t('tk.reminded'), html: icon('check') }) : '')),
         amMod() ? h('button', { class: 'icon-btn sm', title: t('tk.edit'), html: icon('edit'), onclick: () => editTask(x) }) : '');
     }));
   }

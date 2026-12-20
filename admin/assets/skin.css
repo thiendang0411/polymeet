@@ -1,0 +1,58 @@
+/* Trang quản trị PolyMeet: cùng chất liệu với phòng họp (sứ trắng, phím bấm, rãnh lõm, kính lỏng ở lớp nổi).
+   Nạp sau admin.css. Bảng số liệu giữ phẳng để dễ đọc. */
+:root {
+  --bg: #eceef1; --surface: #fff; --line: #dfe2e8; --line2: #e9ebef; --text: #25272b; --muted: #565a62; --faint: #6d727b;
+  --navy: #f6f7f9; --navy2: #fff; --navy-text: #3f434a; --accent: #c24a00; --accent-bg: #fff0e4; --accent-ink: #8a3500;
+  --ok: #24693f; --ok-bg: #e2f1e8; --warn: #8f4200; --warn-bg: #fff0e0; --bad: #b3221a; --bad-bg: #fbe7e5; --info: #24588a; --info-bg: #e4edf6; --radius: 18px;
+  --panel-edge: inset 0 1px 0 #fff, inset 0 -2px 0 #dcdfe5, 0 0 0 1px rgba(37, 39, 43, .07), 0 16px 34px -20px rgba(37, 39, 43, .34);
+  --key: linear-gradient(#fff, #eff0f3); --key-edge: inset 0 1px 0 #fff, inset 0 -2px 0 #d5d9e0, 0 0 0 1px #d9dce3, 0 2px 4px rgba(37, 39, 43, .07); --key-down: inset 0 2px 4px rgba(37, 39, 43, .2), 0 0 0 1px #d0d4db;
+  --well-edge: inset 0 2px 4px rgba(37, 39, 43, .12), inset 0 0 0 1px rgba(37, 39, 43, .07);
+  --glass: rgba(255, 255, 255, .7); --blur: blur(26px) saturate(1.6);
+}
+html, body { background: var(--bg); }
+.scene { position: fixed; inset: 0; width: 100%; height: 100%; z-index: -1; background: linear-gradient(150deg, #f6f7f9, #e3e6eb); }
+
+/* khung: thanh bên là một khối máy, thanh trên là kính */
+.side { margin: 14px 0 14px 14px; top: 14px; height: calc(100vh - 28px); border: 0; border-radius: 24px; background: linear-gradient(#fdfdfe, #f1f2f5); color: var(--navy-text); box-shadow: var(--panel-edge); -webkit-backdrop-filter: none; backdrop-filter: none; }
+.brand b, .who b { color: var(--text); } .brand small, .who { color: var(--muted); }
+.logo { border-radius: 11px; background: linear-gradient(#ff8b30, #e25f00); box-shadow: inset 0 1px 0 rgba(255, 255, 255, .55), inset 0 -2px 0 rgba(120, 45, 0, .25); }
+.nav-h { text-transform: none; letter-spacing: 0; font-size: 12.5px; font-weight: 500; color: var(--muted); }
+.nav a { min-height: 44px; border-radius: 12px; color: var(--navy-text); margin-bottom: 3px; } .nav a i { display: grid; place-items: center; width: 22px; opacity: 1; color: #757a84; }
+.nav a:hover { background: #fff; color: var(--text); box-shadow: 0 0 0 1px rgba(37, 39, 43, .06); }
+.nav a.on { color: var(--accent-ink); background: #fff3e9; box-shadow: var(--key-down); } .nav a.on i { color: #d95a08; }
+.nav .pill { background: #d95a08; border-radius: 7px; }
+.side-foot { border-top: 1px solid var(--line); } .side .btn.ghost, .side .btn.ghost:hover { color: var(--text); background: var(--key); border: 0; }
+.top { margin: 14px 28px 0; top: 14px; height: 62px; padding: 0 12px 0 22px; border: 0; border-radius: 20px; background: var(--glass); -webkit-backdrop-filter: var(--blur); backdrop-filter: var(--blur); box-shadow: inset 0 1px 0 #fff, 0 0 0 1px rgba(37, 39, 43, .06), 0 18px 36px -22px rgba(37, 39, 43, .45); }
+.live-dot.on { background: #2c9a5b; }
+
+/* thân máy */
+.card { border: 0; border-radius: var(--radius); background: linear-gradient(#fefefe, #f7f8fa); box-shadow: var(--panel-edge); -webkit-backdrop-filter: none; backdrop-filter: none; overflow: clip; }
+.ph h1 { font-weight: 600; letter-spacing: -.02em; } .card-h { border-bottom-color: var(--line2); }
+.kpi { border: 0; } .kpi .v { font-weight: 600; font-size: 32px; font-variant-numeric: tabular-nums; } .kpi .s { color: var(--muted); }
+.kpi.hot { background: linear-gradient(#fff6ee, #ffe9d8); } .kpi.hot .v { color: var(--accent-ink); }
+.tbl th { text-transform: none; letter-spacing: 0; font-size: 13px; color: var(--muted); background: #f0f1f4; } .tbl tr.click:hover td { background: #fff7f0; }
+.mini-stats div, .toolbar { background: #f0f1f4; } .mini-stats div { box-shadow: var(--well-edge); }
+.badge { border-radius: 7px; border: 0; } .st span { border-radius: 6px; } .av { border-radius: 30%; box-shadow: inset 0 1px 0 rgba(255, 255, 255, .35), inset 0 -1px 0 rgba(0, 0, 0, .18); }
+
+/* phím và rãnh */
+.btn, .icon-btn { border: 0; border-radius: 11px; height: 40px; background: var(--key); color: var(--text); box-shadow: var(--key-edge); transition: translate .1s, box-shadow .1s, background .15s; } .btn.sm { height: 34px; border-radius: 9px; } .icon-btn { width: 40px; }
+.btn:hover, .icon-btn:hover { background: #fff; color: var(--accent-ink); transform: none; box-shadow: var(--key-edge); }
+.btn:active, .icon-btn:active { translate: 0 1px; transform: none; box-shadow: var(--key-down); }
+.btn.primary, .btn.dark { color: #fff; background: linear-gradient(#dd5f0c, #c24a00); box-shadow: inset 0 1px 0 rgba(255, 255, 255, .42), inset 0 -2px 0 rgba(110, 38, 0, .34), 0 6px 14px -6px rgba(194, 74, 0, .55); text-shadow: none; } .btn.primary:hover, .btn.dark:hover { color: #fff; background: linear-gradient(#e7690f, #cc5100); }
+.btn.danger { color: var(--bad); } .btn.danger:hover { color: var(--bad); background: #fff5f4; } .btn.danger.solid, .btn.danger.solid:hover { color: #fff; background: linear-gradient(#d63a30, #b3221a); }
+.in, .field input, .field select, .field textarea { border: 0; border-radius: 11px; min-height: 42px; background: #f1f2f5; box-shadow: var(--well-edge); }
+.in:focus, .field input:focus, .field select:focus, .field textarea:focus { background: #fff; outline: 2px solid #c24a00; box-shadow: var(--well-edge); }
+.sw { width: 50px; flex-basis: 50px; height: 28px; } .sw span { background: #cfd3da; box-shadow: inset 0 2px 4px rgba(37, 39, 43, .28); } .sw span::after { top: 2px; left: 2px; width: 24px; height: 24px; background: linear-gradient(#fff, #e6e8ec); box-shadow: 0 1px 3px rgba(37, 39, 43, .45); } .sw input:checked + span { background: #d95a08; } .sw input:checked + span::after { transform: translateX(22px); }
+.seg { background: #e9ebef; box-shadow: var(--well-edge); border-radius: 12px; } .seg button.on { background: var(--key); color: var(--accent-ink); box-shadow: var(--key-edge); }
+.tabs { border-bottom-color: var(--line); } .tabs button { background: none; box-shadow: none; } .tabs button.on { color: var(--accent-ink); border-bottom-color: #d95a08; }
+.bars .b i { border-radius: 5px 5px 0 0; background: linear-gradient(#ff8b30, #d95a08); } .bars .b i.z { background: #dfe2e8; }
+.hist-item.on { background: #fff3e9; box-shadow: inset 4px 0 0 #d95a08; } .hist-item:hover { background: #fff7f0; }
+.note, .alert { border: 0; border-radius: 12px; }
+
+/* lớp nổi: kính */
+.menu { border: 0; border-radius: 14px; background: rgba(255, 255, 255, .9); -webkit-backdrop-filter: var(--blur); backdrop-filter: var(--blur); box-shadow: inset 0 1px 0 #fff, 0 0 0 1px rgba(37, 39, 43, .07), 0 24px 50px -18px rgba(37, 39, 43, .45); } .menu button { min-height: 40px; } .menu button:hover { background: #fff0e4; }
+.modal { background: rgba(228, 231, 236, .62); -webkit-backdrop-filter: blur(10px); backdrop-filter: blur(10px); } .modal-box { border: 0; border-radius: 22px; background: linear-gradient(#fff, #f5f6f8); box-shadow: var(--panel-edge), 0 40px 80px -30px rgba(37, 39, 43, .5); }
+.toast { border-radius: 12px; background: #34373d; } .toast.ok { background: var(--ok); } .toast.bad { background: var(--bad); }
+a:focus-visible, button:focus-visible { outline: 3px solid #c24a00; outline-offset: 2px; }
+@media (max-width: 900px) { .side { margin: 0; top: 0; height: 100%; border-radius: 0 24px 24px 0; } .top { margin: 10px 12px 0; } }
+.main { padding-top: 28px; } .side .btn.ghost { box-shadow: var(--key-edge); } .top .btn.ghost { background: var(--key); } .nav a.on .pill { color: #fff; }

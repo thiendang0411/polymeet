@@ -24,6 +24,7 @@
     "nodemailer": "^10.6.7",
     "pdf-lib": "^1.17.1",
     "pdfjs-dist": "^6.5.438",
-    "socket.io": "^4.8.4"
+    "socket.io": "^4.8.4",
+    "three": "^0.187.0"
   }
 }

@@ -62,6 +62,8 @@ Tuỳ chọn khác:
 - **Việc cần làm**: AI lấy việc từ biên bản kèm người phụ trách và hạn; tự nhắc qua email/Zalo trước hạn 1 ngày và khi quá hạn.
 - **Bảng trắng PDF**: AI rà tài liệu và đề xuất góp ý; *Xuất bản đã sửa* tạo bản PDF mới áp dụng các đề xuất được chấp nhận, kèm trang tổng hợp; nút *So sánh* xem trước/sau. Khung chat nhóm hiện bên phải khi mở bảng trắng (bật/tắt, kéo mép để chỉnh độ rộng); có nút thu nhỏ bảng trắng thành thẻ góc màn hình.
 - **Sửa chung Word / Excel**: file .docx, .xlsx, .csv gửi trong chat có nút *Mở để sửa cùng*. Excel: bảng tính có công thức (SUM, AVERAGE, IF, VLOOKUP, SUMIF…), sao chép/dán từ Excel, nhiều trang tính; giữ nguyên định dạng file gốc. Word: gõ chữ, tiêu đề, đậm/nghiêng/gạch, danh sách, căn lề, bảng. Mọi người thấy thay đổi và vị trí của nhau ngay; *Tải xuống* hoặc *Lưu bản mới* (gửi vào chat). Bản Word lưu lại không giữ ảnh và định dạng phức tạp của file gốc.
+- **Giao diện**: `public/skin.css` (phòng họp) và `admin/assets/skin.css` (quản trị) là lớp chất liệu sứ, phím bấm, kính lỏng; cảnh 3D Three.js ở `public/scene/studio.js` (máy không có WebGL tự dùng nền tĩnh).
+- **Nói thay gõ** và tin thoại kèm chữ (Chrome/Edge), **chia sẻ màn hình một chạm**, giữ phím cách để nói.
 - **Trang giới thiệu** (`/`): tự hiện theo ngôn ngữ của khách, có phim 45 giây (`public/site/film.js`, chữ trong phim đổi theo ngôn ngữ). Ứng dụng nằm ở `/app`.
 - **Ngôn ngữ theo quốc gia**: chưa tự chọn thì mỗi lần mở đều theo quốc gia của địa chỉ IP (`geo.js`, tra ngay trên máy chủ); đã tự chọn thì giữ nguyên.
 - **Tạo cuộc họp**: tên cuộc họp bắt buộc; công ty, người tổ chức, mô tả tùy chọn, khách thấy trước khi vào phòng.

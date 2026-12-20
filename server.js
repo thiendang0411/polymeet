@@ -46,7 +46,7 @@ const rid = (n = 6) => crypto.randomBytes(n).toString('hex');
 const sha = (s) => crypto.createHash('sha256').update(String(s)).digest('hex');
 const clip = (s, n) => String(s ?? '').slice(0, n);
 const validLang = (l) => (LANG_NAMES[l] ? l : 'en');
-const COLORS = ['#f97316', '#22c55e', '#38bdf8', '#a855f7', '#ec4899', '#14b8a6', '#eab308', '#ef4444', '#6366f1', '#06b6d4'];
+const COLORS = ['#b4541a', '#2f6f62', '#2c5f8a', '#6b4a86', '#8c3f5c', '#3f6b3a', '#7a5c1e', '#8a3a34', '#44507f', '#1f6a78'];
 
 // =================== Phòng (lưu xuống đĩa) ===================
 const rooms = new Map();
@@ -946,6 +946,9 @@ app.get('/api/admin/history/:id/txt', localOnly, async (req, res) => {
   res.type('text/plain; charset=utf-8').send(minutes.transcriptText(a));
 });
 
+// Three.js cho cảnh 3D
+app.use('/vendor/three', express.static(path.join(__dirname, 'node_modules', 'three', 'build'), { maxAge: '7d' }));
+app.use('/vendor/three-addons', express.static(path.join(__dirname, 'node_modules', 'three', 'examples', 'jsm'), { maxAge: '7d' }));
 // ---------- Trang giới thiệu (/) và ứng dụng (/app) ----------
 const NATIVE = { en: 'English', vi: 'Tiếng Việt', zh: '中文', ja: '日本語', ko: '한국어', th: 'ไทย', id: 'Bahasa Indonesia', ms: 'Bahasa Melayu', fr: 'Français', de: 'Deutsch', es: 'Español', pt: 'Português', it: 'Italiano', ru: 'Русский', ar: 'العربية', hi: 'हिन्दी', km: 'ខ្មែរ', lo: 'ລາວ' };
 const cookieLang = (headers) => (/(?:^|;\s*)pm_lang=([a-z]{2})/.exec(headers.cookie || '') || [])[1];

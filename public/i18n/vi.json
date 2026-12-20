@@ -675,5 +675,11 @@
  "lp.q4p": "Góp ý trực tiếp trên PDF và hình ảnh. Sửa chung file .docx, .xlsx và .csv. Các loại file khác vẫn gửi và tải xuống được, tối đa 50 MB mỗi file.",
  "lp.q5": "Nội dung cuộc họp được lưu thế nào?",
  "lp.q5p": "Tin nhắn, lời nói đã chuyển thành chữ và biên bản được lưu trên hệ thống. Nội dung cần dịch được gửi tới dịch vụ dịch và AI. Quản trị viên của hệ thống có quyền xem nội dung cuộc họp.",
- "lp.foot": "Họp và trò chuyện bằng 18 ngôn ngữ"
+ "chat.dictate": "Nói thay gõ",
+ "chat.dictating": "Đang nghe, hãy nói. Bấm lần nữa để dừng.",
+ "call.ptt": "Đang nói. Thả phím cách để tắt mic.",
+ "lp.contactT": "Liên hệ Orient Stork",
+ "lp.contactP": "Cần tư vấn hoặc triển khai PolyMeet cho công ty của bạn? Gọi hoặc nhắn cho chúng tôi.",
+ "lp.contactChat": "Nhắn tin",
+ "call.shareNow": "Chia sẻ màn hình"
 }

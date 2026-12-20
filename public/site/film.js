@@ -3,7 +3,7 @@
 (() => {
   'use strict';
   const DUR = 45;
-  const C = { ink: '#14284b', paper: '#ffffff', mist: '#e4edf8', line: '#c5d4e7', mute: '#4f607c', org: '#ff8a00', soft: '#ffe3bd', green: '#1d7a4d' };
+  const C = { ink: '#25272b', paper: '#ffffff', mist: '#f1f2f5', line: '#d3d7de', mute: '#5a5e66', org: '#ff7a14', soft: '#ffe2cb', green: '#2f6f62' };
   const FONT = "'Be Vietnam Pro', 'Segoe UI', system-ui, 'Hiragino Sans', 'Noto Sans JP', 'Noto Sans', sans-serif";
   const clamp = (x) => Math.min(1, Math.max(0, x));
   const seg = (t, a, d = 0.6) => { const x = clamp((t - a) / d); return 1 - (1 - x) ** 3; };
@@ -11,7 +11,7 @@
     { who: 0, vi: 'Lô hàng tháng này giao ngày 20.', ja: '今月分は20日に納品します。', en: 'This month’s shipment arrives on the 20th.' },
     { who: 1, vi: 'Chúng tôi cần ba ngày để kiểm hàng.', ja: '検品に三日かかります。', en: 'We need three days for inspection.' },
   ];
-  const PEOPLE = [{ n: 'A', l: 'vi', name: 'Tiếng Việt', c: '#1d6f8a' }, { n: '由', l: 'ja', name: '日本語', c: '#8a3f6b' }, { n: 'E', l: 'en', name: 'English', c: '#3d5a99' }];
+  const PEOPLE = [{ n: 'A', l: 'vi', name: 'Tiếng Việt', c: '#b4541a' }, { n: '由', l: 'ja', name: '日本語', c: '#2f6f62' }, { n: 'E', l: 'en', name: 'English', c: '#2c5f8a' }];
 
   let c;
   const font = (size, weight) => { c.font = `${weight} ${size}px ${FONT}`; };
@@ -20,7 +20,7 @@
     if (fill) { c.fillStyle = fill; c.fill(); }
     if (stroke) { c.strokeStyle = stroke; c.lineWidth = lw; c.stroke(); }
   }
-  function card(x, y, w, h, r, fill = C.paper) { c.save(); c.shadowColor = 'rgba(20,40,75,.16)'; c.shadowBlur = 34; c.shadowOffsetY = 14; rr(x, y, w, h, r, fill); c.restore(); }
+  function card(x, y, w, h, r, fill = C.paper) { c.save(); c.shadowColor = 'rgba(40,44,56,.16)'; c.shadowBlur = 34; c.shadowOffsetY = 14; rr(x, y, w, h, r, fill); c.restore(); }
   const words = (s) => (window.Intl?.Segmenter ? [...new Intl.Segmenter(undefined, { granularity: 'word' }).segment(s)].map((x) => x.segment) : s.split(/(?= )/));
   function wrap(s, w) {
     const out = []; let line = '';
@@ -71,7 +71,7 @@
 
   // ---------- các cảnh ----------
   function hook(T, t, W, H) {
-    bg(W, H, C.ink);
+    bg(W, H, C.mist);
     const land = W > H, meet = seg(t, 3.1, 0.9), bw = land ? 366 : 440, cx = (W - bw) / 2;
     const from = land ? [[70, 110], [W - bw - 70, 70], [W - bw - 190, 500]] : [[30, 90], [W - bw - 30, 270], [60, 680]];
     const to = land ? [[64, 452], [457, 452], [850, 452]] : [[cx, 440], [cx, 570], [cx, 700]];
@@ -79,12 +79,12 @@
       const a = seg(t, 0.3 + i * 0.55, 0.5);
       fade(a, () => {
         const x = from[i][0] + (to[i][0] - from[i][0]) * meet, y = from[i][1] + (to[i][1] - from[i][1]) * meet + (1 - a) * 26;
-        rr(x, y, bw, 112, 30, meet > 0.5 ? C.org : '#24406f'); avatar(i, x + 54, y + 56, 30);
-        text(['Xin chào!', 'こんにちは。', 'Good morning.'][i], x + 102, y + 36, bw - 120, 31, { color: meet > 0.5 ? C.ink : '#fff', lines: 1 });
+        rr(x, y, bw, 112, 30, meet > 0.5 ? C.org : '#ffffff'); avatar(i, x + 54, y + 56, 30);
+        text(['Xin chào!', 'こんにちは。', 'Good morning.'][i], x + 102, y + 36, bw - 120, 31, { color: C.ink, lines: 1 });
       });
     });
-    fade(seg(t, 0.2) * (1 - seg(t, 2.9, 0.4)), () => text(T['film.hook1'], land ? 84 : 48, land ? 290 : 450, land ? 640 : W - 96, 54, { color: '#fff', lines: 3 }));
-    fade(seg(t, 3.6), () => text(T['film.hook2'], land ? 140 : 48, land ? 180 : 130, land ? W - 280 : W - 96, 62, { color: '#fff', align: 'center', lines: land ? 3 : 4 }));
+    fade(seg(t, 0.2) * (1 - seg(t, 2.9, 0.4)), () => text(T['film.hook1'], land ? 84 : 48, land ? 290 : 450, land ? 640 : W - 96, 54, { weight: 600, lines: 3 }));
+    fade(seg(t, 3.6), () => text(T['film.hook2'], land ? 140 : 48, land ? 180 : 130, land ? W - 280 : W - 96, 62, { weight: 600, align: 'center', lines: land ? 3 : 4 }));
   }
   function create(T, t, W, H) {
     bg(W, H, C.mist);
@@ -133,7 +133,7 @@
     const { vx, vy, vw, vh } = caption(T, 'film.s4', t, W, H), pw = vw * 0.66, ph = 500, y = vy + (vh - ph) / 2;
     fade(seg(t, 0.2), () => {
       card(vx, y, pw, ph, 12); rr(vx + 36, y + 38, pw * 0.5, 20, 6, C.ink);
-      for (let i = 0; i < 9; i++) rr(vx + 36, y + 88 + i * 34, (pw - 72) * [1, 0.92, 0.97, 0.6, 1, 0.88, 0.95, 1, 0.5][i], 10, 5, '#d3ddeb');
+      for (let i = 0; i < 9; i++) rr(vx + 36, y + 88 + i * 34, (pw - 72) * [1, 0.92, 0.97, 0.6, 1, 0.88, 0.95, 1, 0.5][i], 10, 5, '#dfe2e8');
       fade(0.55, () => rr(vx + 32, y + 148, (pw - 72) * 0.97 * seg(t, 1, 0.9), 26, 4, '#ffc24d'));
       const b = clamp((t - 2) / 0.8);
       if (b > 0) { c.beginPath(); c.ellipse(vx + pw * 0.46, y + 230, pw * 0.36, 34, -0.04, -1.4, -1.4 + b * 6.5); c.strokeStyle = '#d1352b'; c.lineWidth = 5; c.lineCap = 'round'; c.stroke(); }
@@ -156,12 +156,12 @@
     const { vx, vy, vw, vh } = caption(T, 'film.s5', t, W, H), h = 500, y = vy + (vh - h) / 2 + (1 - seg(t, 0.2)) * 50;
     fade(seg(t, 0.2), () => {
       card(vx, y, vw, h, 16); text(T['film.minutes'], vx + 44, y + 40, vw - 88, 32, { lines: 1 });
-      for (let i = 0; i < 3; i++) rr(vx + 44, y + 106 + i * 30, (vw - 88) * [1, 0.94, 0.62][i] * seg(t, 0.8 + i * 0.25, 0.6), 11, 5, '#d3ddeb');
+      for (let i = 0; i < 3; i++) rr(vx + 44, y + 106 + i * 30, (vw - 88) * [1, 0.94, 0.62][i] * seg(t, 0.8 + i * 0.25, 0.6), 11, 5, '#dfe2e8');
       fade(seg(t, 1.7), () => text(T['film.tasks'], vx + 44, y + 218, vw - 88, 24, { lines: 1 }));
       [0, 1, 2].forEach((i) => fade(seg(t, 2 + i * 0.4, 0.5), () => {
         const yy = y + 268 + i * 70;
         rr(vx + 44, yy, vw - 88, 56, 14, C.mist); rr(vx + 62, yy + 16, 24, 24, 7, '#fff', C.line, 3); tick(vx + 74, yy + 28, 13, seg(t, 3.1 + i * 0.35, 0.35));
-        rr(vx + 104, yy + 23, (vw - 270) * [0.9, 0.7, 0.8][i], 11, 5, '#9fb1c9'); avatar(i, vx + vw - 78, yy + 28, 19);
+        rr(vx + 104, yy + 23, (vw - 270) * [0.9, 0.7, 0.8][i], 11, 5, '#b3b8c2'); avatar(i, vx + vw - 78, yy + 28, 19);
       }));
     });
   }

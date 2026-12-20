@@ -675,5 +675,11 @@
  "lp.q4p": "Comment directly on PDFs and images. Edit .docx, .xlsx and .csv files together. Other file types can be sent and downloaded, up to 50 MB per file.",
  "lp.q5": "How is meeting content stored?",
  "lp.q5p": "Messages, transcribed speech and minutes are stored on the system. Content that needs translation is sent to translation and AI services. System administrators can view meeting content.",
- "lp.foot": "Meet and chat in 18 languages"
+ "chat.dictate": "Dictate",
+ "chat.dictating": "Listening. Speak now, and press again to stop.",
+ "call.ptt": "You are live. Release the space bar to mute.",
+ "lp.contactT": "Contact Orient Stork",
+ "lp.contactP": "Would you like advice or a PolyMeet setup for your company? Call or message us.",
+ "lp.contactChat": "Message",
+ "call.shareNow": "Share screen"
 }

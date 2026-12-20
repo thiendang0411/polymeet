@@ -207,8 +207,8 @@ function viewOverview(main) {
     const al = [];
     for (const r of d.rooms.filter((x) => x.waiting)) al.push(`<div class="alert ${r.hostOnline ? '' : 'bad'}">⏳<div><a href="#/phong/${encodeURIComponent(r.id)}/cho">${esc(roomName(r))}</a>: ${r.waiting} người đang chờ duyệt${r.hostOnline ? '' : ' — chủ phòng không có mặt, bạn có thể duyệt thay'}.</div></div>`);
     for (const r of live.filter((x) => x.endsAt && x.endsAt - now < d.system.warnMin * 60e3)) al.push(`<div class="alert">⏰<div><a href="#/phong/${encodeURIComponent(r.id)}">${esc(roomName(r))}</a> sắp hết giờ (còn ${clockStr(r.endsAt - now)}). Gia hạn nếu cần.</div></div>`);
-    if (!d.system.mail) al.push('<div class="alert">✉<div>Chưa cấu hình gửi email: bạn sẽ không nhận được thông báo và biên bản. <a href="#/thong-bao">Cấu hình ngay</a></div></div>');
-    if (d.system.storage !== 'supabase') al.push('<div class="alert">💾<div>Đang lưu trên ổ đĩa tạm của máy chủ: cài đặt và lịch sử có thể mất khi máy chủ khởi động lại.</div></div>');
+    if (!d.system.mail) al.push('<div class="alert"><div>Chưa cấu hình gửi email: bạn sẽ không nhận được thông báo và biên bản. <a href="#/thong-bao">Cấu hình ngay</a></div></div>');
+    if (d.system.storage !== 'supabase') al.push('<div class="alert"><div>Đang lưu trên ổ đĩa tạm của máy chủ: cài đặt và lịch sử có thể mất khi máy chủ khởi động lại.</div></div>');
     $('#alerts').innerHTML = al.join('') || '<div class="alert ok">✓<div>Mọi thứ đang ổn định.</div></div>';
     const s = d.system;
     $('#sys').innerHTML = `<dl class="sys-list">
@@ -437,7 +437,7 @@ function viewRoom(main, [id, tab0]) {
     return `${tools}<div class="log">${list.map((m) => (m.type === 'system'
       ? `<div class="msg sys"><span class="tm">${fmtTime(m.ts)}</span><span>${esc(m.name)} ${m.kind === 'join' ? 'đã vào phòng' : m.kind === 'leave' ? 'đã rời phòng' : esc(m.kind || '')}</span></div>`
       : `<div class="msg"><span class="tm">${fmtTime(m.ts)}</span><div class="bd"><b style="color:${esc(m.color || 'inherit')}">${esc(m.name)}</b>${m.dm ? `<span class="badge warn">Riêng → ${esc(m.toName)}</span> ` : ''}
-          ${m.deleted ? `<span class="gone">Tin nhắn đã bị xóa${m.delBy ? ` bởi ${esc(m.delBy)}` : ''}</span>` : m.file ? `📎 <a href="${esc(m.file.url)}" target="_blank" rel="noopener">${esc(m.file.name)}</a> ${esc(m.text)}` : esc(m.text)}</div>
+          ${m.deleted ? `<span class="gone">Tin nhắn đã bị xóa${m.delBy ? ` bởi ${esc(m.delBy)}` : ''}</span>` : m.file ? `<a href="${esc(m.file.url)}" target="_blank" rel="noopener">${esc(m.file.name)}</a> ${esc(m.text)}` : esc(m.text)}</div>
           ${m.deleted ? '' : `<button class="btn sm danger del" data-a="delMsg" data-id="${esc(m.id)}" title="Xóa tin nhắn này">Xóa</button>`}</div>`)).join('')}</div>`;
   }
   function tabSpeech() {
@@ -595,7 +595,7 @@ function viewHistory(main, [openId]) {
     const rows = [
       ...(a.messages || []).map((m) => ({ ts: m.ts, html: m.type === 'system'
         ? `<div class="msg sys"><span class="tm">${t(m.ts)}</span><span>${esc(m.name)} ${m.kind === 'join' ? 'vào phòng' : 'rời phòng'}</span></div>`
-        : `<div class="msg"><span class="tm">${t(m.ts)}</span><div class="bd"><b>${esc(m.name)}</b>${m.dm ? `<span class="badge warn">Riêng → ${esc(m.toName)}</span> ` : ''}${m.deleted ? '<span class="gone">(đã xóa)</span>' : m.type === 'file' ? `📎 <a href="${esc(m.file?.url)}" target="_blank" rel="noopener">${esc(m.file?.name)}</a> ${hl(m.text || '')}` : hl(m.text)}
+        : `<div class="msg"><span class="tm">${t(m.ts)}</span><div class="bd"><b>${esc(m.name)}</b>${m.dm ? `<span class="badge warn">Riêng → ${esc(m.toName)}</span> ` : ''}${m.deleted ? '<span class="gone">(đã xóa)</span>' : m.type === 'file' ? `<a href="${esc(m.file?.url)}" target="_blank" rel="noopener">${esc(m.file?.name)}</a> ${hl(m.text || '')}` : hl(m.text)}
           ${m.translations?.vi && m.lang !== 'vi' ? `<span class="tr">→ ${esc(m.translations.vi)}</span>` : ''}</div></div>` })),
       ...(a.speech || []).map((s) => ({ ts: s.ts, html: `<div class="msg"><span class="tm">${t(s.ts)}</span><div class="bd"><b>${esc(s.name)}</b><span class="badge info">Lời nói</span> ${hl(s.text)}</div></div>` })),
     ].sort((x, y) => x.ts - y.ts);
@@ -739,7 +739,7 @@ function viewNotify(main) {
   <div class="card" style="margin-top:16px"><div class="card-h"><h2>Gửi email bằng Gmail của bạn</h2><span class="sub">Miễn phí, khoảng 100 thư mỗi ngày, không cần đăng ký dịch vụ nào</span></div><div class="card-b">
     <ol class="steps">
       <li>Bấm <b>Sao chép script</b> bên dưới.</li>
-      <li>Mở <a href="https://script.google.com/home/projects/create" target="_blank" rel="noopener noreferrer">script.google.com → Dự án mới</a> (đăng nhập Gmail dùng để gửi), xóa nội dung mẫu, dán script vào, bấm biểu tượng 💾 hoặc Ctrl + S để lưu.</li>
+      <li>Mở <a href="https://script.google.com/home/projects/create" target="_blank" rel="noopener noreferrer">script.google.com → Dự án mới</a> (đăng nhập Gmail dùng để gửi), xóa nội dung mẫu, dán script vào, bấm biểu tượng hoặc Ctrl + S để lưu.</li>
       <li>Chọn hàm <code>thuGuiMail</code> trên thanh công cụ → bấm <b>Chạy</b> → cấp quyền (Nâng cao → Đi tới dự án → Cho phép). Gmail của bạn nhận một thư thử.</li>
       <li>Bấm <b>Triển khai → Tùy chọn triển khai mới</b> → chọn loại <b>Ứng dụng web</b>. Thực thi với tư cách: <b>Tôi</b>. Người có quyền truy cập: <b>Bất kỳ ai</b> → Triển khai → sao chép <b>URL ứng dụng web</b> (đuôi <code>/exec</code>).</li>
       <li>Dán URL đó vào ô <b>Gmail script</b> ở mục <a href="#/khoa-api">Khóa API</a> rồi bấm Lưu.</li>

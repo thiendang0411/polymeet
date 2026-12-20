@@ -340,14 +340,14 @@
     const body = h('div', { class: 'de-body' }, h('div', { class: 'de-wait' }, h('span', { class: 'spin' }), t('de.loading')));
     root.replaceChildren(
       h('div', { class: 'an-head glass' },
-        h('div', { class: 'an-title' }, h('b', {}, `${isSheet(m.file) ? '📊' : '📝'} ${m.file.name}`), status),
+        h('div', { class: 'an-title' }, h('b', {}, m.file.name), status),
         viewersEl,
         h('div', { class: 'an-actions' }, chatBtn, dlBtn, saveBtn,
           h('button', { class: 'icon-btn', title: t('de.minimize'), html: icon('minus'), onclick: () => setMini(true) }),
           h('button', { class: 'icon-btn', title: t('common.close'), html: icon('x'), onclick: close }))),
       body,
       h('div', { class: 'an-mini glass', onclick: (e) => { if (!e.target.closest('.x')) setMini(false); } },
-        h('span', { class: 'ic' }, isSheet(m.file) ? '📊' : '📝'),
+        h('span', { class: 'ic' }, isSheet(m.file) ? 'XLS' : 'DOC'),
         h('div', { class: 'tx' }, h('b', {}, m.file.name), h('small', {}, t('de.miniHint'))),
         h('button', { class: 'btn sm accent' }, t('ann.restore')),
         h('button', { class: 'icon-btn sm x', title: t('common.close'), html: icon('x'), onclick: close })));

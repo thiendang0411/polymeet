@@ -15,9 +15,11 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;500;600;700&display=swap" rel="stylesheet" />
   <link rel="stylesheet" href="/style.css?v=25" />
+  <link rel="stylesheet" href="/skin.css?v=4" />
+  <script type="importmap">{"imports":{"three":"/vendor/three/three.module.js","three/addons/":"/vendor/three-addons/"}}</script>
 </head>
 <body>
-  <div class="bg" aria-hidden="true"><span class="blob b1"></span><span class="blob b2"></span><span class="blob b3"></span></div>
+  <canvas class="bg" data-scene="backdrop" aria-hidden="true"></canvas>
 
   <!-- ============ 1. Chọn ngôn ngữ (hộp thoại đầu tiên) ============ -->
   <section id="langScreen" class="screen center hidden">
@@ -153,6 +155,7 @@
         </div>
         <div id="callAvatars" class="avatars"></div>
         <button id="btnCall" class="btn block"></button>
+        <button id="btnShareNow" class="btn block"><span data-i="screen"></span><span data-t="call.shareNow"></span></button>
       </div>
 
       <div class="sec-title">
@@ -235,7 +238,8 @@
           <input type="file" id="fileInput" multiple hidden />
           <textarea id="chatInput" rows="1" data-tp="chat.placeholder" enterkeyhint="send"></textarea>
           <button type="button" id="btnMention" class="icon-btn hide-xs" data-tt="chat.mention" data-i="at"></button>
-          <button type="button" id="btnVoiceMsg" class="icon-btn" data-tt="chat.voice" data-i="mic"></button>
+          <button type="button" id="btnDictate" class="icon-btn" data-tt="chat.dictate" data-i="mic"></button>
+          <button type="button" id="btnVoiceMsg" class="icon-btn" data-tt="chat.voice" data-i="wave"></button>
           <button class="send" data-tt="chat.send" data-i="send"></button>
         </form>
       </div>
@@ -348,7 +352,7 @@
           </div>
           <button type="button" class="btn sm install-btn hidden"><span data-i="download"></span><span data-t="app.install"></span></button>
           <p class="engine" id="engineInfo"></p>
-          <a class="btn sm accent hidden" id="adminLink" href="/admin" target="_blank" rel="noopener">🔑 API</a>
+          <a class="btn sm accent hidden" id="adminLink" href="/admin" target="_blank" rel="noopener">API</a>
         </section>
         <section class="mod-only">
           <h4 data-t="set.host"></h4>
@@ -392,8 +396,9 @@
   <div id="lightbox" class="lightbox hidden"><img alt="" /></div>
 
   <script src="/socket.io/socket.io.js"></script>
-  <script src="/ann.js?v=12"></script>
-  <script src="/docedit.js?v=10"></script>
-  <script src="/app.js?v=19"></script>
+  <script src="/ann.js?v=13"></script>
+  <script src="/docedit.js?v=11"></script>
+  <script src="/app.js?v=21"></script>
+  <script type="module" src="/scene/studio.js?v=4"></script>
 </body>
 </html>
