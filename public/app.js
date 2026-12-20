@@ -2166,28 +2166,33 @@
   let camSeen = false, camFx = null, camGen = 0;
   const camOpts = () => ({ ...S.prefs.cam, custom: localStorage.getItem('pm_cam_bg') || '' });
   async function camStart() {
-    if (S.camRaw?.readyState === 'live') return true;
+    if (S.camRaw?.readyState === 'live') { await camJob; return S.camRaw?.readyState === 'live'; } // hiệu ứng chưa xong thì đợi, không phát hình gốc
     const id = S.prefs.cam.id, size = { width: { ideal: 1280 }, height: { ideal: 720 } };
     const ask = (v) => navigator.mediaDevices.getUserMedia({ video: v });
     let st; try { st = await ask(id ? { ...size, deviceId: { exact: id } } : { ...size, facingMode: 'user' }); }
     catch { try { st = await ask(true); } catch { toast(t('err.noCam')); return false; } } // camera đã chọn không còn cắm: dùng camera khác
     S.camRaw = S.camTrack = st.getVideoTracks()[0];
     S.camRaw.onended = () => { if (S.camOn) setCam(false); else camStop(); };
-    await camApply(); return true;
+    S.onCamOut?.(); await camApply(); return !!S.camRaw;
   }
   function camStop() { camGen++; camFx?.stop(); camFx = null; if (S.camRaw) S.camRaw.onended = null; S.camRaw?.stop(); S.camTrack = S.camRaw = null; }
   function camOut(tr) { S.camTrack = tr; if (S.camOn && !S.screenOn) forEachPeer(applyLocalTracks); if (S.camOn) refreshLocalVideo(); S.onCamOut?.(); }
-  async function camApply() {
+  let camJob = Promise.resolve();
+  function camApply() { return camJob = camApplyNow(); }
+  async function camApplyNow() {
     const o = camOpts(), gen = ++camGen;
     if (!S.camRaw) return;
-    if (!window.PMCam?.needs(o) || !PMCam.supported()) { const old = camFx; camFx = null; camOut(S.camRaw); old?.stop(); return; }
+    if (!window.PMCam?.needs(o) || !PMCam.supported()) {
+      camOut(S.camRaw);
+      if (camFx && S.onCamOut && !camFx.dead) camFx.set(o).catch(() => {}); else { camFx?.stop(); camFx = null; } // đang chọn thử: giữ sẵn, chọn lại là có ngay
+      return;
+    }
+    let fx = camFx;
     try {
-      if (camFx && !camFx.dead) return await camFx.set(o);
-      const fx = camFx = PMCam.create({ maxSide: isMobile() ? 960 : 1280, onFail: () => { if (camFx === fx) camFailed(); } });
-      const tr = await fx.start(S.camRaw, o);
-      if (camFx !== fx || fx.dead) return fx.stop();
-      camOut(tr); if (gen !== camGen) await fx.set(camOpts());
-    } catch (e) { console.warn('cam', e); if (gen === camGen || !camFx) camFailed(); }
+      if (fx && !fx.dead) await fx.set(o);
+      else { fx = camFx = PMCam.create({ mobile: isMobile(), onFail: () => { if (camFx === fx) camFailed(); } }); await fx.start(S.camRaw, o); }
+    } catch (e) { if (camFx === fx && fx && !fx.dead) camFailed(); return; }
+    if (camFx === fx && !fx.dead && gen === camGen && S.camTrack !== fx.track) camOut(fx.track);
   }
   // hiệu ứng hỏng giữa chừng: nếu đang dùng phông nền thì tắt camera, không tự phát hình phòng thật cho mọi người
   function camFailed() {
@@ -2202,8 +2207,8 @@
     const view = h('video', { autoplay: '', playsinline: '', muted: '' }); view.muted = true;
     const wait = h('div', { class: 'cam-wait' }, t('cam.loading'));
     const pic = h('div', { class: 'cam-view' }, view, wait);
-    const c = S.prefs.cam, busy = (on) => wait.classList.toggle('hidden', !on);
-    const run = async () => { savePrefs(); busy(true); await camApply(); busy(false); };
+    const c = S.prefs.cam, busy = (on) => { wait.classList.toggle('hidden', !on); go.disabled = on && !was; };
+    const run = async () => { savePrefs(); busy(true); const job = camApply(); await job; if (job === camJob) busy(false); };
     const grid = h('div', { class: 'cam-bgs', role: 'radiogroup', 'aria-label': t('cam.bg') });
     const file = h('input', { type: 'file', accept: 'image/*', hidden: '' });
     const paint = () => grid.replaceChildren(...[['none', 'cam.none'], ['blur1', 'cam.blur1'], ['blur2', 'cam.blur2'], ...PMCam.BGS.map((b) => [b, `cam.${b}`]), ['custom', 'cam.upload']].map(([k, label]) => {
@@ -2229,12 +2234,12 @@
     const dev = h('select', { class: 'field sm', 'aria-label': 'Camera' }), devRow = h('label', { class: 'cam-sl hidden' }, h('span', {}, 'Camera'), dev);
     dev.onchange = async () => { c.id = dev.value; savePrefs(); busy(true); const on = S.camOn; camStop(); if (await camStart() && on) { if (!S.screenOn) forEachPeer(applyLocalTracks); refreshLocalVideo(); } busy(false); };
     const go = h('button', { type: 'button', class: 'btn accent lg block', onclick: () => { commit = true; closeSheet(); } }, t(was ? 'cam.done' : 'cam.turnOn'));
-    paint();
+    go.disabled = !was; paint();
     S.onCamFail = () => { paint(); sliders.forEach(([k, r]) => { r.value = c[k] || 0; }); };
     S.onCamOut = () => { const tr = S.camTrack; if (tr && view.srcObject?.getVideoTracks()[0] !== tr) view.srcObject = new MediaStream([tr]); };
     S.onSheetClose = async () => {
       S.onCamOut = S.onCamFail = null; view.srcObject = null; $('#sheet').classList.remove('cam');
-      if (S.camOn) return;
+      if (S.camOn) { if (camFx && !PMCam.needs(camOpts())) { camFx.stop(); camFx = null; } return; }
       if (!commit || !S.inCall || !S.camRaw) return camStop();
       camSeen = true; setCam(true);
     };

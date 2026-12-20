@@ -169,7 +169,7 @@ body:has(#app.in-call:not(.hidden)) .toasts { bottom: auto; top: max(18px, env(s
 .cam-left, .cam-right { display: grid; gap: 14px; min-width: 0; } .cam-left { position: sticky; top: 0; }
 .cam-view { position: relative; aspect-ratio: 16 / 10; border-radius: 18px; overflow: hidden; background: #1c1c1e; box-shadow: inset 0 0 0 1px rgba(0, 0, 0, .2); }
 .cam-view video { width: 100%; height: 100%; object-fit: cover; transform: scaleX(-1); display: block; }
-.cam-wait { position: absolute; inset-inline: 0; bottom: 12px; margin: auto; width: max-content; max-width: 90%; padding: 7px 14px; border-radius: 12px; color: #fff; background: rgba(20, 22, 26, .78); font-size: 14px; } .cam-wait.hidden { display: none; }
+.cam-wait { position: absolute; inset-inline: 0; bottom: 12px; margin: auto; width: max-content; max-width: 90%; padding: 7px 14px; border-radius: 12px; color: #fff; background: rgba(20, 22, 26, .78); font-size: 14px; } .cam-wait.hidden { display: none; } .cam-left .btn:disabled { opacity: .55; cursor: progress; }
 .cam-bgs { display: grid; grid-template-columns: repeat(auto-fill, minmax(92px, 1fr)); gap: 10px; }
 .cam-bg { border: 0; padding: 0; background: none; font: inherit; color: var(--text); cursor: pointer; display: grid; gap: 5px; min-width: 0; }
 .cam-bg .th { display: grid; place-items: center; aspect-ratio: 16 / 9; border-radius: 11px; overflow: hidden; background: linear-gradient(#fff, #eceef2); box-shadow: inset 0 0 0 1px #d9dce2; }
@@ -202,3 +202,6 @@ body.calling.annot-open.wb-chat #app > .chat { bottom: calc(var(--strip) + 6px) 
 @container (max-width: 640px) { .call-ctrls { gap: 4px; padding: 7px; } .call-ctrls .cbtn { padding: 0; } }
 /* khung hẹp (iPad dọc): nút ít dùng dồn vào nút Thêm để các nút còn lại đủ rộng mà bấm */
 @container (max-width: 560px) { #stage .call-ctrls #cFx, #stage .call-ctrls #cStt, #stage .call-ctrls #cExpand, #stage .call-ctrls .emoji-wrap, #stage .call-ctrls #cEmoji { display: none; } #stage .call-ctrls #cMore { display: inline-grid !important; place-items: center; } }
+/* đang họp: bỏ kính mờ động. Làm mờ lại cả màn hình theo từng khung video rất tốn card hình, máy yếu sẽ khựng */
+body.calling .glass, body.calling .modal, body.calling .call-ctrls, body.calling .sub-line, body.calling .tile .label, body.calling .tile .tools button, body.calling .annot, body.calling .sp-bar, body.calling .scrim { -webkit-backdrop-filter: none; backdrop-filter: none; }
+body.calling .modal { background: rgba(228, 231, 236, .9); }

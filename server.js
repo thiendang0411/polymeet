@@ -946,7 +946,7 @@ app.get('/api/admin/history/:id/txt', localOnly, async (req, res) => {
 });
 
 // Three.js cho cảnh 3D
-app.use('/vendor/selfie', express.static(path.join(__dirname, 'node_modules', '@mediapipe', 'selfie_segmentation'), { maxAge: '7d' })); // tách người khỏi nền, chạy trong trình duyệt
+app.use('/seg', express.static(path.join(__dirname, 'public', 'seg'), { maxAge: '30d' })); // bộ tách người khỏi nền, chạy trong trình duyệt
 app.use('/vendor/three', express.static(path.join(__dirname, 'node_modules', 'three', 'build'), { maxAge: '7d' }));
 app.use('/vendor/three-addons', express.static(path.join(__dirname, 'node_modules', 'three', 'examples', 'jsm'), { maxAge: '7d' }));
 // ---------- Trang giới thiệu (/) và ứng dụng (/app) ----------
