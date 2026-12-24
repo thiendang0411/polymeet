@@ -81,7 +81,7 @@ Tuỳ chọn khác:
 
 ## Cuộc gọi qua mọi mạng (TURN)
 
-Hai người ở hai mạng khác nhau (4G, Wi-Fi công ty) có thể không thấy hình, không nghe tiếng nếu chỉ có STUN. Vào trang quản trị, mục Khóa API, nhóm "Cuộc gọi video qua mọi mạng": dán Key ID và API token TURN của Cloudflare (gói miễn phí), hoặc địa chỉ máy chủ TURN riêng (`TURN_URLS`, `TURN_USERNAME`, `TURN_CREDENTIAL`). Ứng dụng lấy danh sách qua `/api/ice`.
+Hai người ở hai mạng khác nhau (4G, Wi-Fi công ty) có thể không thấy hình, không nghe tiếng nếu chỉ có STUN. Vào trang quản trị, mục Khóa API, nhóm "Cuộc gọi video qua mọi mạng": dán Key ID và API token TURN của Cloudflare (gói miễn phí), hoặc địa chỉ máy chủ TURN riêng (`TURN_URLS`, `TURN_USERNAME`, `TURN_CREDENTIAL`). Chỉ người đã vào phòng mới nhận được mật khẩu TURN tạm (qua kết nối Socket.IO, sự kiện `ice`).
 
 ## Lưu ý khi dùng thật
 - Micro/camera cần **HTTPS**: dùng `cloudflared tunnel --url http://localhost:3000` hoặc deploy lên VPS/Render/Railway.

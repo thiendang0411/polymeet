@@ -342,7 +342,7 @@ async function iceServers() {
   iceCache = { at: list.length > 1 ? Date.now() : Date.now() - 5.5 * 3600e3, key, list }; // lỗi thì 30 phút sau thử lại
   return list;
 }
-app.get('/api/ice', async (_req, res) => { res.set('Cache-Control', 'no-store'); res.json({ iceServers: await iceServers() }); });
+// Mật khẩu TURN chỉ cấp cho người đã vào phòng (qua kết nối của phòng), để người ngoài không dùng ké dung lượng
 app.get('/api/config', (req, res) => res.json({ geo: geo.guess(req.headers, clientIp(req.headers, req.socket.remoteAddress), LANG_NAMES), languages: LANG_NAMES, maxFileMb: MAX_FILE_MB, translate: providers, tts: tts.provider, minutes: minutes.available(), mail: !!minutes.mailProvider(), zalo: zalo.available('invite') }));
 const cleanInfo = (b) => ({ company: clip(b?.company, 80).trim(), organizer: clip(b?.organizer, 60).trim(), desc: clip(b?.desc, 600).trim() });
 app.post('/api/rooms', (req, res) => {
@@ -1751,6 +1751,11 @@ io.on('connection', (socket) => {
   socket.on('sd-clear', () => { const sd = sdState(); if (sd) sdDrop(sd, (x) => x.uid === me.uid || sdBoss(sd)); });
   socket.on('sd-allow', ({ on } = {}) => { const sd = sdState(); if (!sd || sd.of !== me.id) return; sd.allow = !!on; io.to(roomId).emit('sd-allow', { on: sd.allow }); });
 
+  socket.on('ice', async (ack) => {
+    if (typeof ack !== 'function') return;
+    if (!me) return ack({ iceServers: [STUN] });
+    ack({ iceServers: await iceServers() });
+  });
   socket.on('signal', ({ to, data } = {}) => {
     if (!me || !to || !rt(roomId).users.has(to)) return;
     io.to(to).emit('signal', { from: socket.id, data });

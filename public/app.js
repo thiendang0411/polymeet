@@ -1954,7 +1954,8 @@
   let ICE = { iceServers: [{ urls: ['stun:stun.l.google.com:19302', 'stun:stun1.l.google.com:19302'] }] };
   // Lấy thêm máy chủ trung chuyển (TURN) nếu quản trị đã cài: không có nó, hai người ở hai mạng khác nhau có thể không thấy, không nghe nhau
   async function loadIce() {
-    try { const j = await fetch('/api/ice', { cache: 'no-store', signal: AbortSignal.timeout(5000) }).then((r) => r.json()); if (j.iceServers?.length) ICE = { iceServers: j.iceServers }; } catch { /* giữ STUN */ }
+    const j = await new Promise((ok) => { const tm = setTimeout(() => ok(null), 5000); socket.emit('ice', (r) => { clearTimeout(tm); ok(r); }); });
+    if (j?.iceServers?.length) ICE = { iceServers: j.iceServers }; // không trả lời kịp thì giữ STUN
   }
   // Trình duyệt chặn tự phát tiếng khi người dùng chưa bấm gì: hiện nút để bật
   let soundAsk = false;
