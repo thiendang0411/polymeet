@@ -802,5 +802,8 @@
  "qz.yours": "Tu elección",
  "qz.rate": "Acertaron: {n}",
  "qz.noRows": "Nadie lo ha hecho todavía.",
- "qz.fail": "No se pudo enviar. Inténtalo de nuevo."
+ "qz.fail": "No se pudo enviar. Inténtalo de nuevo.",
+ "call.soundBlocked": "Tu navegador está bloqueando el sonido de la llamada.",
+ "call.soundOn": "Activar sonido",
+ "call.noLink": "No se puede conectar con {name}. Una de las redes está bloqueando la llamada."
 }

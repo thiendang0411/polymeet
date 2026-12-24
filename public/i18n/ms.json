@@ -802,5 +802,8 @@
  "qz.yours": "Pilihan anda",
  "qz.rate": "{n} orang menjawab betul",
  "qz.noRows": "Belum ada yang menjawab.",
- "qz.fail": "Tidak dapat dihantar. Cuba lagi."
+ "qz.fail": "Tidak dapat dihantar. Cuba lagi.",
+ "call.soundBlocked": "Pelayar anda menyekat bunyi panggilan.",
+ "call.soundOn": "Hidupkan bunyi",
+ "call.noLink": "Tidak dapat bersambung dengan {name}. Salah satu rangkaian menyekat panggilan."
 }

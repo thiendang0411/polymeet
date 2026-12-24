@@ -1,17 +1,86 @@
 <!DOCTYPE html>
-<html lang="vi"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover"><title>PolyMeet</title>
+<html lang="vi"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover"><meta name="theme-color" content="#eceef2"><title>PolyMeet</title>
 <style>
-body{margin:0;min-height:100vh;min-height:100dvh;display:grid;place-items:center;background:#eceef2;color:#1d1d1f;font:16px/1.55 system-ui,-apple-system,'Segoe UI',sans-serif;text-align:center}
-main{padding:24px;max-width:360px}img{width:84px;height:84px}h1{font-size:21px;margin:18px 0 6px}p{margin:0 0 20px;color:#5c6068}
-button{border:0;border-radius:16px;min-height:48px;padding:0 26px;font:600 16px inherit;font-family:inherit;color:#1d1d1f;background:#ffa726;cursor:pointer}
-</style></head><body><main><img src="/icons/icon-192.png" alt=""><h1 id="h"></h1><p id="p"></p><button id="b"></button></main>
+*{box-sizing:border-box}
+body{margin:0;min-height:100vh;min-height:100dvh;display:grid;place-items:center;background:radial-gradient(120% 80% at 50% 0%,#f7f8fa 0%,#eceef2 60%);color:#1d1d1f;font:16px/1.55 system-ui,-apple-system,'Segoe UI',Roboto,'Noto Sans',sans-serif;text-align:center}
+main{padding:28px 22px;max-width:420px;width:100%}
+.gears{position:relative;width:132px;height:112px;margin:0 auto 22px}
+.gears svg{position:absolute}
+.g1{left:4px;top:18px;width:84px;height:84px;color:#f08a24;animation:spin 3.2s linear infinite}
+.g2{left:76px;top:0;width:54px;height:54px;color:#5c6068;animation:spin 2.06s linear infinite reverse}
+.g3{left:80px;top:62px;width:40px;height:40px;color:#ffa726;animation:spin 1.52s linear infinite reverse}
+@keyframes spin{to{transform:rotate(360deg)}}
+.off .gears{display:none}.pic{display:none;width:72px;height:72px;margin:0 auto 18px;color:#5c6068}.off .pic{display:block}
+h1{font-size:22px;line-height:1.3;margin:0 0 8px}
+p{margin:0 auto 6px;color:#5c6068;max-width:340px}
+#hint{font-size:14px;color:#8a8f98;min-height:22px;margin-bottom:22px}
+.dots{display:inline-flex;gap:6px;margin:4px 0 18px}.dots i{width:7px;height:7px;border-radius:50%;background:#f08a24;opacity:.25;animation:blink 1.2s infinite}
+.dots i:nth-child(2){animation-delay:.2s}.dots i:nth-child(3){animation-delay:.4s}.off .dots{display:none}
+@keyframes blink{40%{opacity:1}}
+.row{display:flex;gap:10px;justify-content:center;flex-wrap:wrap;align-items:center}
+button,select{font:inherit;border-radius:14px;min-height:44px}
+button{border:0;padding:0 24px;font-weight:600;color:#fff;background:#e2711d;cursor:pointer}
+button:focus-visible,select:focus-visible{outline:3px solid #1d1d1f;outline-offset:2px}
+label{display:inline-flex;align-items:center;gap:8px;color:#5c6068;font-size:14px}
+select{border:1px solid #d4d7dd;background:#fff;color:#1d1d1f;padding:0 12px;cursor:pointer}
+.brand{margin-top:30px;font-size:13px;color:#9a9ea6;letter-spacing:.02em}
+@media (prefers-reduced-motion:reduce){.gears svg,.dots i{animation:none}}
+</style></head><body>
+<main id="m" aria-live="polite">
+<div class="gears" aria-hidden="true">
+<svg class="g1" viewBox="0 0 100 100"><use href="#gear"/></svg>
+<svg class="g2" viewBox="0 0 100 100"><use href="#gear"/></svg>
+<svg class="g3" viewBox="0 0 100 100"><use href="#gear"/></svg>
+</div>
+<svg class="pic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true"><path d="M2 8.8a15 15 0 0 1 20 0M5 12.5a10 10 0 0 1 14 0M8.5 16a5 5 0 0 1 7 0"/><circle cx="12" cy="19.5" r=".8" fill="currentColor"/><path d="M3 3l18 18"/></svg>
+<h1 id="h"></h1>
+<p id="p"></p>
+<div class="dots" aria-hidden="true"><i></i><i></i><i></i></div>
+<div id="hint"></div>
+<div class="row"><button id="b" type="button"></button><label><span id="ll"></span><select id="lang"></select></label></div>
+<div class="brand">PolyMeet</div>
+</main>
+<svg width="0" height="0" style="position:absolute"><defs><g id="gear" fill="currentColor"><path fill-rule="evenodd" d="M44 4h12l2 12a35 35 0 0 1 9 3.7l10-7 8.5 8.5-7 10A35 35 0 0 1 82.3 40l12 2v12l-12 2a35 35 0 0 1-3.7 9l7 10-8.5 8.5-10-7a35 35 0 0 1-9 3.7L56 96H44l-2-12a35 35 0 0 1-9-3.7l-10 7-8.5-8.5 7-10A35 35 0 0 1 17.7 60L5.7 58V46l12-2a35 35 0 0 1 3.7-9l-7-10 8.5-8.5 10 7a35 35 0 0 1 9-3.7zM50 34a16 16 0 1 0 0 32 16 16 0 1 0 0-32z" transform="translate(0 -2)"/></g></defs></svg>
 <script>
-var l='';try{l=localStorage.getItem('pm_lang')||''}catch(e){}
-l=l||(navigator.language||'en').slice(0,2);
-var t=l==='vi'?['Chưa kết nối được','Kiểm tra mạng giúp bạn nhé. PolyMeet sẽ tự mở lại khi có kết nối.','Thử lại']:['Can\u2019t connect','Please check your network. PolyMeet will reopen when you are back online.','Try again'];
-document.documentElement.lang=l==='vi'?'vi':'en';
-['h','p','b'].forEach(function(id,i){document.getElementById(id).textContent=t[i]});
-document.getElementById('b').onclick=function(){location.reload()};
-function probe(){fetch('/healthz',{cache:'no-store'}).then(function(r){if(r.ok)location.reload()}).catch(function(){})}
-addEventListener('online',probe);setInterval(probe,5000);
+// Trang này được lưu sẵn trong máy người dùng, nên mọi chữ phải nằm ngay đây (máy chủ đang tắt thì không tải được gì thêm)
+var T={
+vi:['Tiếng Việt','Chờ một chút nhé','Hệ thống đang khởi động. Trang sẽ tự mở khi sẵn sàng.','Thường mất chưa đến 1 phút.','Lâu hơn thường lệ một chút, bạn vẫn chờ giúp nhé.','Chưa có mạng','Kiểm tra kết nối mạng giúp bạn nhé. PolyMeet sẽ tự mở lại khi có mạng.','Thử lại','Ngôn ngữ'],
+en:['English','Just a moment','The system is starting up. This page will open by itself when it is ready.','This usually takes less than a minute.','Taking a little longer than usual. Thanks for waiting.','You are offline','Please check your internet connection. PolyMeet will reopen when you are back online.','Try again','Language'],
+zh:['中文','请稍候','系统正在启动，准备就绪后页面会自动打开。','通常不到一分钟。','比平时稍慢一些，感谢您的耐心等待。','没有网络连接','请检查您的网络连接。恢复联网后 PolyMeet 会自动重新打开。','重试','语言'],
+ja:['日本語','少々お待ちください','システムを起動しています。準備ができると自動的に開きます。','通常1分以内に完了します。','いつもより少し時間がかかっています。もう少々お待ちください。','インターネットに接続されていません','ネットワーク接続をご確認ください。接続が戻るとPolyMeetが自動的に開きます。','再試行','言語'],
+ko:['한국어','잠시만 기다려 주세요','시스템을 시작하는 중입니다. 준비되면 페이지가 자동으로 열립니다.','보통 1분 이내에 완료됩니다.','평소보다 조금 더 걸리고 있습니다. 조금만 기다려 주세요.','인터넷에 연결되어 있지 않습니다','네트워크 연결을 확인해 주세요. 연결되면 PolyMeet이 자동으로 다시 열립니다.','다시 시도','언어'],
+th:['ไทย','กรุณารอสักครู่','ระบบกำลังเริ่มทำงาน หน้านี้จะเปิดเองเมื่อพร้อม','ปกติใช้เวลาไม่ถึง 1 นาที','ใช้เวลานานกว่าปกติเล็กน้อย ขอบคุณที่รอ','ไม่มีการเชื่อมต่ออินเทอร์เน็ต','กรุณาตรวจสอบการเชื่อมต่อเครือข่าย PolyMeet จะเปิดใหม่เองเมื่อกลับมาออนไลน์','ลองอีกครั้ง','ภาษา'],
+id:['Bahasa Indonesia','Tunggu sebentar','Sistem sedang dimulai. Halaman ini akan terbuka sendiri setelah siap.','Biasanya kurang dari satu menit.','Sedikit lebih lama dari biasanya. Terima kasih sudah menunggu.','Tidak ada koneksi internet','Periksa koneksi internet Anda. PolyMeet akan terbuka kembali saat Anda online.','Coba lagi','Bahasa'],
+ms:['Bahasa Melayu','Sila tunggu sebentar','Sistem sedang dimulakan. Halaman ini akan dibuka sendiri apabila sedia.','Biasanya kurang daripada seminit.','Mengambil masa sedikit lebih lama daripada biasa. Terima kasih kerana menunggu.','Tiada sambungan internet','Sila semak sambungan internet anda. PolyMeet akan dibuka semula apabila anda dalam talian.','Cuba lagi','Bahasa'],
+fr:['Français','Un instant, s’il vous plaît','Le système démarre. Cette page s’ouvrira d’elle-même dès qu’il sera prêt.','Cela prend généralement moins d’une minute.','Un peu plus long que d’habitude. Merci de patienter.','Vous êtes hors ligne','Vérifiez votre connexion internet. PolyMeet se rouvrira dès que vous serez reconnecté.','Réessayer','Langue'],
+de:['Deutsch','Einen Moment bitte','Das System wird gestartet. Diese Seite öffnet sich automatisch, sobald es bereit ist.','Das dauert meist weniger als eine Minute.','Es dauert etwas länger als üblich. Danke für Ihre Geduld.','Keine Internetverbindung','Bitte prüfen Sie Ihre Internetverbindung. PolyMeet öffnet sich wieder, sobald Sie online sind.','Erneut versuchen','Sprache'],
+es:['Español','Un momento, por favor','El sistema se está iniciando. Esta página se abrirá sola cuando esté lista.','Suele tardar menos de un minuto.','Está tardando un poco más de lo habitual. Gracias por esperar.','Sin conexión a internet','Revisa tu conexión a internet. PolyMeet se volverá a abrir cuando vuelvas a estar en línea.','Reintentar','Idioma'],
+pt:['Português','Só um momento','O sistema está iniciando. Esta página abrirá sozinha quando estiver pronta.','Normalmente leva menos de um minuto.','Está demorando um pouco mais que o normal. Obrigado por aguardar.','Sem conexão com a internet','Verifique sua conexão com a internet. O PolyMeet abrirá novamente quando você estiver online.','Tentar novamente','Idioma'],
+it:['Italiano','Un momento, per favore','Il sistema si sta avviando. La pagina si aprirà da sola quando sarà pronto.','Di solito ci vuole meno di un minuto.','Ci vuole un po’ più del solito. Grazie per l’attesa.','Nessuna connessione a internet','Controlla la tua connessione a internet. PolyMeet si riaprirà quando sarai di nuovo online.','Riprova','Lingua'],
+ru:['Русский','Подождите немного','Система запускается. Страница откроется сама, когда всё будет готово.','Обычно это занимает меньше минуты.','Это занимает чуть больше времени, чем обычно. Спасибо за ожидание.','Нет подключения к интернету','Проверьте подключение к интернету. PolyMeet откроется снова, когда связь восстановится.','Повторить','Язык'],
+ar:['العربية','لحظة من فضلك','النظام قيد التشغيل. ستُفتح هذه الصفحة تلقائيًا عندما يصبح جاهزًا.','يستغرق ذلك عادةً أقل من دقيقة.','يستغرق الأمر وقتًا أطول قليلًا من المعتاد. شكرًا لانتظارك.','لا يوجد اتصال بالإنترنت','يرجى التحقق من اتصالك بالإنترنت. سيُعاد فتح PolyMeet عند عودة الاتصال.','إعادة المحاولة','اللغة'],
+hi:['हिन्दी','कृपया थोड़ा इंतज़ार करें','सिस्टम शुरू हो रहा है। तैयार होते ही यह पेज अपने आप खुल जाएगा।','आमतौर पर इसमें एक मिनट से कम समय लगता है।','सामान्य से थोड़ा अधिक समय लग रहा है। इंतज़ार के लिए धन्यवाद।','इंटरनेट कनेक्शन नहीं है','कृपया अपना इंटरनेट कनेक्शन जाँचें। ऑनलाइन होते ही PolyMeet फिर से खुल जाएगा।','फिर से कोशिश करें','भाषा'],
+km:['ភាសាខ្មែរ','សូមរង់ចាំបន្តិច','ប្រព័ន្ធកំពុងចាប់ផ្ដើម។ ទំព័រនេះនឹងបើកដោយខ្លួនឯងនៅពេលរួចរាល់។','ជាធម្មតាចំណាយពេលតិចជាងមួយនាទី។','យូរជាងធម្មតាបន្តិច។ សូមអរគុណសម្រាប់ការរង់ចាំ។','គ្មានការតភ្ជាប់អ៊ីនធឺណិត','សូមពិនិត្យការតភ្ជាប់អ៊ីនធឺណិតរបស់អ្នក។ PolyMeet នឹងបើកឡើងវិញនៅពេលមានអ៊ីនធឺណិត។','ព្យាយាមម្ដងទៀត','ភាសា'],
+lo:['ພາສາລາວ','ກະລຸນາລໍຖ້າຈັກໜ້ອຍ','ລະບົບກຳລັງເລີ່ມເຮັດວຽກ. ໜ້ານີ້ຈະເປີດເອງເມື່ອພ້ອມ.','ປົກກະຕິໃຊ້ເວລາບໍ່ເຖິງ 1 ນາທີ.','ໃຊ້ເວລາດົນກວ່າປົກກະຕິໜ້ອຍໜຶ່ງ. ຂອບໃຈທີ່ລໍຖ້າ.','ບໍ່ມີການເຊື່ອມຕໍ່ອິນເຕີເນັດ','ກະລຸນາກວດສອບການເຊື່ອມຕໍ່ອິນເຕີເນັດ. PolyMeet ຈະເປີດຄືນເມື່ອເຊື່ອມຕໍ່ໄດ້.','ລອງໃໝ່','ພາສາ']
+};
+var ORDER=['vi','en','zh','ja','ko','th','id','ms','fr','de','es','pt','it','ru','ar','hi','km','lo'];
+function get(k){try{return localStorage.getItem(k)||''}catch(e){return ''}}
+var l=get('pm_lang');if(!T[l]){l=(navigator.language||'en').slice(0,2).toLowerCase();if(!T[l])l='en'}
+var sel=document.getElementById('lang'),t0=Date.now(),off=false;
+ORDER.forEach(function(k){var o=document.createElement('option');o.value=k;o.textContent=T[k][0];sel.appendChild(o)});
+function $(id){return document.getElementById(id)}
+function paint(){
+  var t=T[l],slow=Date.now()-t0>60000;off=navigator.onLine===false;
+  document.documentElement.lang=l;document.documentElement.dir=l==='ar'?'rtl':'ltr';
+  $('m').className=off?'off':'';sel.value=l;
+  $('h').textContent=off?t[5]:t[1];$('p').textContent=off?t[6]:t[2];
+  $('hint').textContent=off?'':(slow?t[4]:t[3]);$('b').textContent=t[7];$('ll').textContent=t[8];
+  document.title=(off?t[5]:t[1])+' · PolyMeet';
+}
+sel.onchange=function(){l=sel.value;try{localStorage.setItem('pm_lang',l);localStorage.setItem('pm_lang_src','manual')}catch(e){}paint()};
+$('b').onclick=function(){location.reload()};
+var busy=false;
+function probe(){if(busy)return;busy=true;fetch('/healthz',{cache:'no-store'}).then(function(r){busy=false;if(r.ok)location.reload()}).catch(function(){busy=false})}
+addEventListener('online',function(){paint();probe()});addEventListener('offline',paint);
+paint();setInterval(paint,5000);setInterval(probe,3000);probe();
 </script></body></html>

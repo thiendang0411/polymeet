@@ -802,5 +802,8 @@
  "qz.yours": "Bạn chọn",
  "qz.rate": "{n} người trả lời đúng",
  "qz.noRows": "Chưa có ai làm bài.",
- "qz.fail": "Chưa gửi được. Hãy thử lại."
+ "qz.fail": "Chưa gửi được. Hãy thử lại.",
+ "call.soundBlocked": "Trình duyệt đang chặn âm thanh cuộc gọi.",
+ "call.soundOn": "Bật âm thanh",
+ "call.noLink": "Không kết nối được với {name}. Mạng của một trong hai bên đang chặn cuộc gọi."
 }

@@ -318,6 +318,31 @@ setInterval(async () => {
 }, 60e3).unref();
 
 app.get('/healthz', (_req, res) => res.type('text/plain').send('ok'));
+// Máy chủ kết nối cuộc gọi. STUN chỉ giúp hai máy tìm nhau; khi mạng hai bên chặn nối thẳng (4G, mạng công ty) thì cần TURN trung chuyển.
+// Cloudflare: cấp mật khẩu TURN ngắn hạn qua API. Hoặc tự khai báo một máy chủ TURN cố định (TURN_URLS cách nhau bằng dấu phẩy).
+const STUN = { urls: ['stun:stun.l.google.com:19302', 'stun:stun1.l.google.com:19302'] };
+let iceCache = { at: 0, key: '', list: null };
+async function iceServers() {
+  const env = process.env, key = [env.CF_TURN_KEY_ID, env.CF_TURN_API_TOKEN, env.TURN_URLS, env.TURN_USERNAME].join('|');
+  if (iceCache.list && iceCache.key === key && Date.now() - iceCache.at < 6 * 3600e3) return iceCache.list;
+  const list = [STUN];
+  if (env.CF_TURN_KEY_ID && env.CF_TURN_API_TOKEN) {
+    try {
+      const r = await fetch(`https://rtc.live.cloudflare.com/v1/turn/keys/${encodeURIComponent(env.CF_TURN_KEY_ID)}/credentials/generate-ice-servers`, {
+        method: 'POST', headers: { Authorization: `Bearer ${env.CF_TURN_API_TOKEN}`, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ ttl: 86400 }), signal: AbortSignal.timeout(6000),
+      });
+      const j = await r.json().catch(() => ({}));
+      const got = Array.isArray(j.iceServers) ? j.iceServers : j.iceServers ? [j.iceServers] : [];
+      if (r.ok && got.length) list.push(...got.filter((x) => x && x.urls));
+      else console.log(`Cloudflare TURN lỗi ${r.status}`);
+    } catch (e) { console.log(`Cloudflare TURN lỗi: ${String(e.message).slice(0, 120)}`); }
+  }
+  if (env.TURN_URLS) list.push({ urls: env.TURN_URLS.split(',').map((u) => u.trim()).filter(Boolean), username: env.TURN_USERNAME || undefined, credential: env.TURN_CREDENTIAL || undefined });
+  iceCache = { at: list.length > 1 ? Date.now() : Date.now() - 5.5 * 3600e3, key, list }; // lỗi thì 30 phút sau thử lại
+  return list;
+}
+app.get('/api/ice', async (_req, res) => { res.set('Cache-Control', 'no-store'); res.json({ iceServers: await iceServers() }); });
 app.get('/api/config', (req, res) => res.json({ geo: geo.guess(req.headers, clientIp(req.headers, req.socket.remoteAddress), LANG_NAMES), languages: LANG_NAMES, maxFileMb: MAX_FILE_MB, translate: providers, tts: tts.provider, minutes: minutes.available(), mail: !!minutes.mailProvider(), zalo: zalo.available('invite') }));
 const cleanInfo = (b) => ({ company: clip(b?.company, 80).trim(), organizer: clip(b?.organizer, 60).trim(), desc: clip(b?.desc, 600).trim() });
 app.post('/api/rooms', (req, res) => {
@@ -396,7 +421,8 @@ async function prewarmI18n() {
 
 // ================= Quản trị (/admin) =================
 const KEY_NAMES = ['GOOGLE_TRANSLATE_API_KEY', 'ANTHROPIC_API_KEY', 'ELEVENLABS_API_KEY', 'OPENAI_API_KEY', 'DEEPL_API_KEY', 'GMAIL_SCRIPT_URL', 'BREVO_API_KEY', 'RESEND_API_KEY', 'MAIL_FROM', 'ADMIN_EMAIL',
-  'ZALO_ACCESS_TOKEN', 'ZALO_REFRESH_TOKEN', 'ZALO_APP_ID', 'ZALO_APP_SECRET', 'ZALO_TEMPLATE_INVITE', 'ZALO_TEMPLATE_REMIND', 'ZALO_TEMPLATE_TASK'];
+  'ZALO_ACCESS_TOKEN', 'ZALO_REFRESH_TOKEN', 'ZALO_APP_ID', 'ZALO_APP_SECRET', 'ZALO_TEMPLATE_INVITE', 'ZALO_TEMPLATE_REMIND', 'ZALO_TEMPLATE_TASK',
+  'CF_TURN_KEY_ID', 'CF_TURN_API_TOKEN', 'TURN_URLS', 'TURN_USERNAME', 'TURN_CREDENTIAL'];
 const LOCAL_HOSTS = new Set([`localhost:${PORT}`, `127.0.0.1:${PORT}`, `[::1]:${PORT}`]);
 
 // ---- Cài đặt quản trị (lưu bền vững qua db) ----

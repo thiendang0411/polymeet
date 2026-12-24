@@ -802,5 +802,8 @@
  "qz.yours": "你的选择",
  "qz.rate": "{n} 人答对",
  "qz.noRows": "还没有人作答。",
- "qz.fail": "发送失败，请重试。"
+ "qz.fail": "发送失败，请重试。",
+ "call.soundBlocked": "浏览器正在阻止通话声音。",
+ "call.soundOn": "开启声音",
+ "call.noLink": "无法连接到 {name}。其中一方的网络阻止了通话。"
 }

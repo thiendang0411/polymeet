@@ -802,5 +802,8 @@
  "qz.yours": "Ihre Wahl",
  "qz.rate": "{n} richtig beantwortet",
  "qz.noRows": "Noch niemand hat teilgenommen.",
- "qz.fail": "Senden fehlgeschlagen. Bitte erneut versuchen."
+ "qz.fail": "Senden fehlgeschlagen. Bitte erneut versuchen.",
+ "call.soundBlocked": "Ihr Browser blockiert den Ton des Anrufs.",
+ "call.soundOn": "Ton einschalten",
+ "call.noLink": "Keine Verbindung zu {name}. Eines der Netzwerke blockiert den Anruf."
 }

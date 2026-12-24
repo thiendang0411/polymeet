@@ -792,6 +792,13 @@ const KEY_GROUPS = [
     ['ZALO_APP_SECRET', 'App secret', 'Tùy chọn, đi cùng App ID.', ''],
     ['ZALO_REFRESH_TOKEN', 'Refresh token', 'Tùy chọn, đi cùng App ID.', ''],
   ]],
+  ['Cuộc gọi video qua mọi mạng (TURN)', [
+    ['CF_TURN_KEY_ID', 'Cloudflare TURN: Key ID', 'Cần khi hai người ở hai mạng khác nhau (4G, Wi-Fi công ty) mà không thấy hình, không nghe tiếng. Tạo trong Cloudflare, mục Realtime, TURN Server. Gói miễn phí 1.000 GB mỗi tháng.', 'https://dash.cloudflare.com/?to=/:account/calls'],
+    ['CF_TURN_API_TOKEN', 'Cloudflare TURN: API token', 'Đi cùng Key ID ở trên, hiện một lần lúc tạo khóa.', ''],
+    ['TURN_URLS', 'Máy chủ TURN riêng: địa chỉ', 'Chỉ khi tự cài TURN (ví dụ coturn trên VPS). Nhiều địa chỉ cách nhau bằng dấu phẩy, ví dụ turn:turn.congty.vn:3478,turns:turn.congty.vn:5349', ''],
+    ['TURN_USERNAME', 'Máy chủ TURN riêng: tên đăng nhập', '', ''],
+    ['TURN_CREDENTIAL', 'Máy chủ TURN riêng: mật khẩu', '', ''],
+  ]],
   ['Lưu trữ', [
     ['ADMIN_EMAIL', 'Email lưu trữ', 'Mỗi cuộc họp kết thúc, gửi bản lưu toàn bộ chat và biên bản về địa chỉ này.', ''],
   ]],

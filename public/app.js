@@ -1951,10 +1951,25 @@
       [icon('settings'), t('set.title'), openSettings],
     ], e.currentTarget);
   };
-  const ICE = { iceServers: [{ urls: ['stun:stun.l.google.com:19302', 'stun:stun1.l.google.com:19302'] }] };
+  let ICE = { iceServers: [{ urls: ['stun:stun.l.google.com:19302', 'stun:stun1.l.google.com:19302'] }] };
+  // Lấy thêm máy chủ trung chuyển (TURN) nếu quản trị đã cài: không có nó, hai người ở hai mạng khác nhau có thể không thấy, không nghe nhau
+  async function loadIce() {
+    try { const j = await fetch('/api/ice', { cache: 'no-store', signal: AbortSignal.timeout(5000) }).then((r) => r.json()); if (j.iceServers?.length) ICE = { iceServers: j.iceServers }; } catch { /* giữ STUN */ }
+  }
+  // Trình duyệt chặn tự phát tiếng khi người dùng chưa bấm gì: hiện nút để bật
+  let soundAsk = false;
+  function playTile(v) {
+    if (!v || !v.srcObject) return;
+    v.play?.()?.catch((e) => {
+      if (e?.name !== 'NotAllowedError' || soundAsk) return;
+      soundAsk = true;
+      toast(t('call.soundBlocked'), { ms: 60000, actions: [[t('call.soundOn'), () => { soundAsk = false; $$('#grid video').forEach((x) => x.play?.().catch(() => {})); unlockAudio(); }, 'accent']] });
+    });
+  }
 
   async function joinCall() {
     if (!window.isSecureContext) return toast(t('err.https'));
+    const iceJob = loadIce();
     try {
       const st = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true } });
       S.micTrack = st.getAudioTracks()[0]; S.micOn = !S.micLocked;
@@ -1969,6 +1984,7 @@
     showChat(!isMobile() && innerWidth > 980);
     $('#grid').innerHTML = '';
     addTile(S.me.id, true);
+    await iceJob;
     socket.emit('update-me', { inCall: true, mic: S.micOn });
     for (const u of S.users.values()) if (u.inCall && u.id !== S.me.id) { addTile(u.id); createPeer(u.id, true); }
     unlockAudio();
@@ -2018,7 +2034,7 @@
         h('button', { title: t('call.pip'), html: icon('pip'), onclick: () => video.requestPictureInPicture?.().catch(() => toast(t('err.pip'))) }),
       ));
     $('#grid').append(tile);
-    const p = S.peers.get(id); if (p) video.srcObject = p.stream;
+    const p = S.peers.get(id); if (p) { video.srcObject = p.stream; playTile(video); }
     if (isMe) { refreshLocalVideo(); watchLevel(id); }
     updateTile(id); layoutGrid(); applyVolumes();
   }
@@ -2110,10 +2126,16 @@
       peer.stream.addTrack(e.track);
       const v = $(`#tile-${CSS.escape(id)} video`);
       if (v && v.srcObject !== peer.stream) v.srcObject = peer.stream;
+      if (v) playTile(v);
       if (e.track.kind === 'audio') watchLevel(id);
       applyVolumes();
     };
-    pc.onconnectionstatechange = () => { if (pc.connectionState === 'failed') pc.restartIce?.(); };
+    pc.onconnectionstatechange = () => {
+      if (pc.connectionState !== 'failed') return;
+      if (!peer.retried) { peer.retried = true; return pc.restartIce?.(); }
+      const u = S.users.get(id); // thử lại vẫn hỏng: báo rõ thay vì để ô hình đứng im
+      if (u && !peer.told) { peer.told = true; toast(t('call.noLink', { name: u.name }), { ms: 12000 }); }
+    };
     if (initiator) (async () => {
       await pc.setLocalDescription(await pc.createOffer());
       socket.emit('signal', { to: id, data: { sdp: pc.localDescription } });

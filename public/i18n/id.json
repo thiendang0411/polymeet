@@ -802,5 +802,8 @@
  "qz.yours": "Pilihan Anda",
  "qz.rate": "{n} orang menjawab benar",
  "qz.noRows": "Belum ada yang mengerjakan.",
- "qz.fail": "Gagal mengirim. Coba lagi."
+ "qz.fail": "Gagal mengirim. Coba lagi.",
+ "call.soundBlocked": "Browser Anda memblokir suara panggilan.",
+ "call.soundOn": "Nyalakan suara",
+ "call.noLink": "Tidak dapat terhubung ke {name}. Salah satu jaringan memblokir panggilan."
 }

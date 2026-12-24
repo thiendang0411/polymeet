@@ -79,6 +79,10 @@ Tuỳ chọn khác:
 - **Từ điển thuật ngữ** (trang quản trị): thuật ngữ công ty dùng chung cho mọi bản dịch AI.
 - **Zalo**: mời họp, nhắc lịch, nhắc việc qua Zalo ZNS. Cần Zalo Official Account đã xác thực, đăng ký ZNS và mẫu tin được duyệt (tham số đặt tên `name`, `title`, `time`, `link`, `task`, `deadline`); nhập token và mã mẫu ở trang quản trị → Khóa API.
 
+## Cuộc gọi qua mọi mạng (TURN)
+
+Hai người ở hai mạng khác nhau (4G, Wi-Fi công ty) có thể không thấy hình, không nghe tiếng nếu chỉ có STUN. Vào trang quản trị, mục Khóa API, nhóm "Cuộc gọi video qua mọi mạng": dán Key ID và API token TURN của Cloudflare (gói miễn phí), hoặc địa chỉ máy chủ TURN riêng (`TURN_URLS`, `TURN_USERNAME`, `TURN_CREDENTIAL`). Ứng dụng lấy danh sách qua `/api/ice`.
+
 ## Lưu ý khi dùng thật
 - Micro/camera cần **HTTPS**: dùng `cloudflared tunnel --url http://localhost:3000` hoặc deploy lên VPS/Render/Railway.
 - Nhận dạng giọng nói cần **Chrome hoặc Edge**. Không có khóa giọng AI thì nên dùng **Edge** (giọng "Natural" của Microsoft nghe tự nhiên hơn hẳn).
