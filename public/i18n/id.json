@@ -812,5 +812,22 @@
  "call.backStay": "Anda masih dalam panggilan. Untuk keluar, ketuk tombol merah Keluar.",
  "room.backStay": "Anda masih di ruang rapat. Untuk keluar, gunakan tombol Keluar ruangan.",
  "call.mini": "Perkecil (jendela mengambang)",
- "call.miniClose": "Tutup jendela kecil"
+ "call.miniClose": "Tutup jendela kecil",
+ "hand.row": "{name} mengangkat tangan untuk bicara",
+ "hand.you": "Anda mengangkat tangan untuk bicara",
+ "hand.more": "+{n} lainnya menunggu",
+ "hand.give": "Beri giliran",
+ "hand.giveHint": "Ketuk untuk memberi giliran bicara kepada {name}. Mikrofon yang lain akan mati.",
+ "hand.raisedSelf": "Tangan diangkat. Tuan rumah akan melihat nama Anda di layar rapat.",
+ "hand.speaker": "Izinkan bicara kapan saja",
+ "hand.unspeaker": "Cabut izin bicara kapan saja",
+ "hand.speakerOn": "{by} mengizinkan Anda bicara kapan saja dalam rapat.",
+ "hand.speakerOff": "{by} mencabut izin bicara kapan saja Anda.",
+ "floor.now": "{name} sedang bicara",
+ "floor.youNow": "Giliran Anda bicara",
+ "floor.end": "Akhiri giliran",
+ "floor.started": "Mikrofon Anda dimatikan agar {name} bisa bicara. Sekarang hanya tuan rumah dan yang diizinkan yang bisa bicara.",
+ "floor.startedMod": "{name} sedang bicara. Mikrofon yang lain sudah dimatikan.",
+ "floor.you": "{by} meminta Anda bicara. Nyalakan mikrofon untuk bicara.",
+ "floor.ended": "{name} selesai bicara. Semua bisa menyalakan mikrofon lagi."
 }

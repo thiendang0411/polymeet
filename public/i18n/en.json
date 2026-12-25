@@ -812,5 +812,22 @@
  "call.backStay": "You’re still in the call. To leave, tap the red Leave button.",
  "room.backStay": "You’re still in the meeting room. To leave, use the Leave room button.",
  "call.mini": "Minimize (floating window)",
- "call.miniClose": "Close mini window"
+ "call.miniClose": "Close mini window",
+ "hand.row": "{name} raised a hand to speak",
+ "hand.you": "You raised your hand to speak",
+ "hand.more": "+{n} more waiting",
+ "hand.give": "Let speak",
+ "hand.giveHint": "Tap to let {name} speak. Everyone else’s mic will turn off.",
+ "hand.raisedSelf": "Hand raised. The host will see your name on the meeting screen.",
+ "hand.speaker": "Allow to speak anytime",
+ "hand.unspeaker": "Remove speak-anytime permission",
+ "hand.speakerOn": "{by} allowed you to speak anytime in this meeting.",
+ "hand.speakerOff": "{by} removed your speak-anytime permission.",
+ "floor.now": "{name} is speaking",
+ "floor.youNow": "You have the floor",
+ "floor.end": "End turn",
+ "floor.started": "Your mic was turned off so {name} can speak. Only the host and people allowed can talk now.",
+ "floor.startedMod": "{name} is speaking. Everyone else’s mic has been turned off.",
+ "floor.you": "{by} invited you to speak. Turn on your mic to talk.",
+ "floor.ended": "{name} has finished speaking. Everyone can turn their mic back on."
 }

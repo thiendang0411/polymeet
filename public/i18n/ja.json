@@ -812,5 +812,22 @@
  "call.backStay": "通話中のままです。退出するには赤い「退出」ボタンを押してください。",
  "room.backStay": "会議室にいるままです。退出するには「退室」ボタンを使ってください。",
  "call.mini": "最小化（ページ内の小窓）",
- "call.miniClose": "小窓を閉じる"
+ "call.miniClose": "小窓を閉じる",
+ "hand.row": "{name} さんが発言を求めて挙手しています",
+ "hand.you": "発言を求めて挙手中です",
+ "hand.more": "ほか {n} 人が待っています",
+ "hand.give": "発言を許可",
+ "hand.giveHint": "タップすると {name} さんが発言できます。他の人のマイクは自動でオフになります。",
+ "hand.raisedSelf": "挙手しました。主催者の画面にあなたの名前が表示されます。",
+ "hand.speaker": "いつでも発言を許可",
+ "hand.unspeaker": "いつでも発言の許可を取り消す",
+ "hand.speakerOn": "{by} さんがこの会議中いつでも発言できるようにしました。",
+ "hand.speakerOff": "{by} さんがいつでも発言の許可を取り消しました。",
+ "floor.now": "{name} さんが発言中",
+ "floor.youNow": "あなたの発言の番です",
+ "floor.end": "発言を終了",
+ "floor.started": "{name} さんが発言するため、マイクがオフになりました。今は主催者と許可された人だけが話せます。",
+ "floor.startedMod": "{name} さんが発言中です。他の人のマイクはオフになりました。",
+ "floor.you": "{by} さんが発言を求めています。マイクをオンにして話してください。",
+ "floor.ended": "{name} さんの発言が終わりました。マイクを再びオンにできます。"
 }

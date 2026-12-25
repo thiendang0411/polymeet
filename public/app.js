@@ -675,7 +675,7 @@
 
   // ================= people =================
   socket.on('user-joined', (u) => { S.users.set(u.id, u); renderPeople(); renderCallCard(); renderConvBar(); renderComposerLock(); });
-  socket.on('user-left', ({ id }) => { removeTile(id); S.users.delete(id); renderPeople(); renderCallCard(); updateStage(); renderConvBar(); renderComposerLock(); });
+  socket.on('user-left', ({ id }) => { removeTile(id); S.users.delete(id); renderHandBar(); renderPeople(); renderCallCard(); updateStage(); renderConvBar(); renderComposerLock(); });
   socket.on('user-updated', (u) => {
     const old = S.users.get(u.id);
     S.users.set(u.id, u);
@@ -690,7 +690,8 @@
       else { addTile(u.id); if (S.callReady && iLead(u.id) && !S.peers.has(u.id)) createPeer(u.id, true); }
     }
     if (old && !old.inCall && u.inCall && u.id !== S.me.id && !S.inCall) toast(t('call.someoneJoined', { name: u.name }), { actions: [[t('call.join'), joinCall, 'accent']] });
-    if (old && !old.hand && u.hand && u.id !== S.me.id) toast(t('call.handRaised', { name: u.name }));
+    if (old && !old.hand && u.hand && u.id !== S.me.id && !S.inCall) toast(t('call.handRaised', { name: u.name }));
+    renderHandBar();
     updateTile(u.id); renderPeople(); renderCallCard(); updateStage(); applyVolumes();
   });
   socket.on('note', ({ kind, name, by, text }) => { if (kind === 'kicked') toast(t('note.kicked', { name, by })); else if (kind === 'admin' && text) { beep(); toast(`📢 ${by}: ${text}`, { ms: 15000 }); } });
@@ -792,8 +793,10 @@
         if (u.cam) items.push([icon('videoOff'), t('menu.stopCam'), () => mod('stopCam', u.id)]);
         if (u.screen) items.push([icon('screen'), t('menu.stopScreen'), () => mod('stopScreen', u.id)]);
         if (u.hand) items.push([icon('hand'), t('menu.lowerHand'), () => mod('lowerHand', u.id)]);
+        if (!u.floor && !isMod(u)) items.push([icon('mic'), t('hand.give'), () => mod('giveFloor', u.id)]);
         items.push([icon('phoneOff'), t('menu.removeFromCall'), () => mod('removeFromCall', u.id)]);
       }
+      if (!isMod(u)) items.push([icon('mic'), t(u.speaker ? 'hand.unspeaker' : 'hand.speaker'), () => mod('speaker', u.id, !u.speaker)]);
       if (S.me.role === 'host') items.push([icon('crown'), t(u.role === 'cohost' ? 'menu.removeCohost' : 'menu.makeCohost'), () => mod('cohost', u.id, u.role !== 'cohost')]);
       items.push('hr');
       items.push([icon('userX'), t('menu.kick'), () => { if (confirm(t('confirm.kick', { name: u.name }))) mod('kick', u.id); }, 'bad']);
@@ -2009,7 +2012,7 @@
     // người khác sẽ không nghe được tiếng mình. Nên mặc định tắt phụ đề trên điện thoại.
     // (nghe ở máy chủ thì không giành micro: điện thoại vẫn bật phụ đề được)
     if (SR && noHover() && !srvStt()) { S.sttOn = false; toast(t('call.sttPhone'), { ms: 9000 }); }
-    S.inCall = true; document.body.classList.add('calling'); sessionStorage.setItem('pm_call', S.roomId); setTimeout(() => dispatchEvent(new Event('resize')), 60);
+    S.inCall = true; document.body.classList.add('calling'); setTimeout(renderHandBar, 0); sessionStorage.setItem('pm_call', S.roomId); setTimeout(() => dispatchEvent(new Event('resize')), 60);
     const app = $('#app');
     app.classList.add('in-call'); app.classList.add('no-panel');
     $('#stage').classList.remove('hidden');
@@ -2026,7 +2029,7 @@
     refreshControls(); renderCallCard(); startStt(); updateStage(); renderRoom();
   }
   function teardownCall(notify) {
-    stopStt(); stopSpeech(); screenPen?.detach(); closeMini();
+    stopStt(); stopSpeech(); screenPen?.detach(); closeMini(); $('#handBar')?.classList.add('hidden');
     sfuStop(true);
     for (const id of [...S.peers.keys()]) closePeer(id);
     [S.micTrack, S.screenTrack].forEach((tr) => tr?.stop()); camStop();
@@ -2649,7 +2652,7 @@
   });
   const pttOff = () => { if (ptt) { ptt = false; setMic(false); } };
   addEventListener('keyup', (e) => { if (e.code === 'Space') pttOff(); }); addEventListener('blur', pttOff);
-  $('#cHand').onclick = () => { S.handOn = !S.handOn; socket.emit('update-me', { hand: S.handOn }); refreshControls(); };
+  $('#cHand').onclick = () => { S.handOn = !S.handOn; socket.emit('update-me', { hand: S.handOn }); refreshControls(); if (S.handOn) toast(t('hand.raisedSelf'), { ms: 4000 }); };
   $('#cStt').onclick = () => {
     if (!SR && !srvStt()) return toast(t('err.noStt'));
     S.sttOn = !S.sttOn; S.sttOn ? startStt() : stopStt(); refreshControls();
@@ -2660,14 +2663,50 @@
 
   // lệnh từ chủ phòng / điều phối viên
   socket.on('force', (f) => {
-    if ('mic' in f && !f.mic) { if (f.locked) S.micLocked = true; if (S.inCall) setMic(false); toast(t(f.locked ? 'force.mutedLocked' : 'force.muted', { by: f.by })); refreshControls(); }
-    if (f.micUnlocked) { S.micLocked = false; refreshControls(); toast(t('force.unlocked', { by: f.by })); }
+    if ('mic' in f && !f.mic) { if (f.locked) S.micLocked = true; if (S.inCall) setMic(false); if (!f.floor) toast(t(f.locked ? 'force.mutedLocked' : 'force.muted', { by: f.by })); refreshControls(); }
+    if (f.micUnlocked) { S.micLocked = false; refreshControls(); if (!f.quiet) toast(t('force.unlocked', { by: f.by })); }
+    if (f.floorYou) { S.micLocked = false; S.handOn = false; refreshControls(); beep(); toast(t('floor.you', { by: f.by }), { ms: 15000, actions: [[t('force.unmuteNow'), () => setMic(true), 'accent'], [t('invite.later'), () => {}]] }); }
+    if ('speaker' in f) toast(t(f.speaker ? 'hand.speakerOn' : 'hand.speakerOff', { by: f.by }), { ms: 6000 });
     if (f.askUnmute) { S.micLocked = false; refreshControls(); beep(); toast(t('force.askUnmute', { by: f.by }), { ms: 12000, actions: [[t('force.unmuteNow'), () => setMic(true), 'accent'], [t('invite.later'), () => {}]] }); }
     if ('cam' in f && !f.cam && S.camOn) { setCam(false); toast(t('force.cam', { by: f.by })); }
     if ('screen' in f && !f.screen && S.screenOn) { setScreen(false); toast(t(f.replaced ? 'force.screenReplaced' : 'force.screen', { by: f.by })); }
     if ('hand' in f && !f.hand && S.handOn) { S.handOn = false; socket.emit('update-me', { hand: false }); refreshControls(); }
     if (f.leaveCall && S.inCall) { teardownCall(true); renderCallCard(); toast(t('force.ended', { by: f.by }), { ms: 5000 }); }
   });
+
+  // ================= Giơ tay xin phát biểu: thanh thông báo trên màn hình họp =================
+  // Ai giơ trước đứng trên, hiện tối đa 3 người; chủ phòng bấm vào một dòng để trao lời cho người đó.
+  socket.on('floor', ({ name, id, ended, by }) => {
+    if (name) { if (id !== S.me?.id) toast(t(isMod(S.me) || S.me?.speaker ? 'floor.startedMod' : 'floor.started', { name, by }), { ms: 9000 }); }
+    else if (ended) toast(t('floor.ended', { name: ended }), { ms: 7000 });
+    renderHandBar();
+  });
+  function renderHandBar() {
+    const bar = $('#handBar'); if (!bar) return;
+    const users = [...S.users.values()].filter((u) => u.inCall || u.id === S.me?.id);
+    const speaking = users.find((u) => u.floor);
+    const hands = users.filter((u) => u.hand).sort((a, b) => (a.handAt || 0) - (b.handAt || 0));
+    const canMod = amMod();
+    bar.replaceChildren();
+    if (!S.inCall || (!speaking && !hands.length)) { bar.classList.add('hidden'); return; }
+    bar.classList.remove('hidden');
+    if (speaking) {
+      const me = speaking.id === S.me?.id;
+      bar.append(h('div', { class: 'hb-row floor' }, h('span', { class: 'hb-ic', html: icon('mic') }),
+        h('span', { class: 'hb-txt' }, me ? t('floor.youNow') : t('floor.now', { name: speaking.name })),
+        canMod ? h('button', { class: 'hb-btn', onclick: () => mod('endFloor') }, t('floor.end')) : ''));
+    }
+    hands.slice(0, 3).forEach((u, i) => {
+      const me = u.id === S.me?.id, give = canMod && !me;
+      const row = h(give ? 'button' : 'div', { class: `hb-row${give ? ' act' : ''}`, title: give ? t('hand.giveHint', { name: u.name }) : '', onclick: give ? () => mod('giveFloor', u.id) : null },
+        h('span', { class: 'hb-n' }, String(i + 1)), h('span', { class: 'hb-ic', html: icon('hand') }),
+        h('span', { class: 'hb-txt' }, me ? t('hand.you') : t('hand.row', { name: u.name })),
+        give ? h('span', { class: 'hb-go' }, t('hand.give')) : '');
+      if (me) row.append(h('button', { class: 'hb-btn', onclick: (e) => { e.stopPropagation(); $('#cHand').click(); } }, t('menu.lowerHand')));
+      bar.append(row);
+    });
+    if (hands.length > 3) bar.append(h('div', { class: 'hb-more' }, t('hand.more', { n: hands.length - 3 })));
+  }
 
   // ================= Speech-to-text =================
   let rec = null, recWanted = false, segN = 0, ver = 0, lastInterim = 0, interimTimer = null;

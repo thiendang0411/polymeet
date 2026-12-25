@@ -1272,3 +1272,24 @@ body.meets-open .meet-col { display: flex; } body.meets-open .meet-fab { display
 .mini-view .mini-x svg { width: 16px; height: 16px; }
 @media (prefers-reduced-motion: reduce) { .mini-view { transition: none; } }
 .mini-view.self video { transform: scaleX(-1); }
+
+/* Thanh giơ tay xin phát biểu (trên cùng màn hình họp) */
+#stage .hand-bar { position: absolute; top: 58px; left: 50%; transform: translateX(-50%); z-index: 6; width: min(520px, calc(100% - 24px));
+  display: flex; flex-direction: column; gap: 6px; pointer-events: none; }
+.hand-bar.hidden { display: none; }
+.hand-bar .hb-row { pointer-events: auto; display: flex; align-items: center; gap: 10px; width: 100%; padding: 8px 10px 8px 12px; border-radius: 14px;
+  background: rgba(255, 248, 230, .96); color: #4a2c00; box-shadow: 0 6px 20px rgba(0,0,0,.18), inset 0 0 0 1px rgba(214,110,0,.25);
+  font-size: 14px; font-weight: 600; text-align: left; animation: hb-in .25s ease; }
+.hand-bar .hb-row.floor { background: rgba(232, 248, 236, .97); color: #0c4a22; box-shadow: 0 6px 20px rgba(0,0,0,.18), inset 0 0 0 1px rgba(48,177,88,.35); }
+.hand-bar .hb-row.act { cursor: pointer; }
+.hand-bar .hb-row.act:hover, .hand-bar .hb-row.act:focus-visible { background: #fff; outline: 2px solid var(--amber, #ff9f0a); }
+.hand-bar .hb-n { flex: none; width: 22px; height: 22px; border-radius: 50%; display: grid; place-items: center; background: #ff9f0a; color: #fff; font-size: 12px; }
+.hand-bar .hb-ic { flex: none; display: grid; }
+.hand-bar .hb-ic svg { width: 18px; height: 18px; }
+.hand-bar .hb-txt { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.hand-bar .hb-go { flex: none; font-size: 12px; padding: 4px 10px; border-radius: 999px; background: #ff9f0a; color: #fff; }
+.hand-bar .hb-btn { flex: none; font-size: 12px; font-weight: 600; padding: 5px 10px; border-radius: 999px; background: rgba(0,0,0,.08); color: inherit; }
+.hand-bar .hb-more { pointer-events: auto; align-self: center; font-size: 12px; font-weight: 600; padding: 3px 10px; border-radius: 999px; background: rgba(255,248,230,.92); color: #6b4300; }
+@keyframes hb-in { from { opacity: 0; transform: translateY(-6px); } }
+@media (max-width: 600px) { #stage .hand-bar { top: 48px; } .hand-bar .hb-row { font-size: 13px; } }
+@media (prefers-reduced-motion: reduce) { .hand-bar .hb-row { animation: none; } }

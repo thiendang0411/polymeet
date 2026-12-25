@@ -812,5 +812,22 @@
  "call.backStay": "Vous êtes toujours dans l’appel. Pour quitter, touchez le bouton rouge Quitter.",
  "room.backStay": "Vous êtes toujours dans la salle. Pour partir, utilisez le bouton Quitter la salle.",
  "call.mini": "Réduire (fenêtre flottante)",
- "call.miniClose": "Fermer la mini-fenêtre"
+ "call.miniClose": "Fermer la mini-fenêtre",
+ "hand.row": "{name} lève la main pour parler",
+ "hand.you": "Vous avez levé la main pour parler",
+ "hand.more": "+{n} autres en attente",
+ "hand.give": "Donner la parole",
+ "hand.giveHint": "Touchez pour donner la parole à {name}. Les micros des autres se couperont.",
+ "hand.raisedSelf": "Main levée. L’hôte verra votre nom sur l’écran de la réunion.",
+ "hand.speaker": "Autoriser à parler à tout moment",
+ "hand.unspeaker": "Retirer l’autorisation de parler à tout moment",
+ "hand.speakerOn": "{by} vous autorise à parler à tout moment pendant la réunion.",
+ "hand.speakerOff": "{by} a retiré votre autorisation de parler à tout moment.",
+ "floor.now": "{name} a la parole",
+ "floor.youNow": "Vous avez la parole",
+ "floor.end": "Terminer le tour",
+ "floor.started": "Votre micro a été coupé pour que {name} puisse parler. Seuls l’hôte et les personnes autorisées peuvent parler.",
+ "floor.startedMod": "{name} a la parole. Les micros des autres ont été coupés.",
+ "floor.you": "{by} vous donne la parole. Activez votre micro pour parler.",
+ "floor.ended": "{name} a fini de parler. Chacun peut réactiver son micro."
 }

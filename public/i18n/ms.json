@@ -812,5 +812,22 @@
  "call.backStay": "Anda masih dalam panggilan. Untuk keluar, ketik butang merah Keluar.",
  "room.backStay": "Anda masih dalam bilik mesyuarat. Untuk keluar, gunakan butang Keluar bilik.",
  "call.mini": "Kecilkan (tetingkap terapung)",
- "call.miniClose": "Tutup tetingkap kecil"
+ "call.miniClose": "Tutup tetingkap kecil",
+ "hand.row": "{name} mengangkat tangan untuk bercakap",
+ "hand.you": "Anda mengangkat tangan untuk bercakap",
+ "hand.more": "+{n} lagi menunggu",
+ "hand.give": "Beri giliran",
+ "hand.giveHint": "Ketik untuk memberi giliran kepada {name}. Mikrofon orang lain akan dimatikan.",
+ "hand.raisedSelf": "Tangan diangkat. Hos akan melihat nama anda pada skrin mesyuarat.",
+ "hand.speaker": "Benarkan bercakap bila-bila masa",
+ "hand.unspeaker": "Tarik balik kebenaran bercakap bila-bila masa",
+ "hand.speakerOn": "{by} membenarkan anda bercakap bila-bila masa dalam mesyuarat.",
+ "hand.speakerOff": "{by} menarik balik kebenaran anda bercakap bila-bila masa.",
+ "floor.now": "{name} sedang bercakap",
+ "floor.youNow": "Giliran anda bercakap",
+ "floor.end": "Tamatkan giliran",
+ "floor.started": "Mikrofon anda dimatikan supaya {name} boleh bercakap. Kini hanya hos dan yang dibenarkan boleh bercakap.",
+ "floor.startedMod": "{name} sedang bercakap. Mikrofon orang lain telah dimatikan.",
+ "floor.you": "{by} menjemput anda bercakap. Hidupkan mikrofon untuk bercakap.",
+ "floor.ended": "{name} selesai bercakap. Semua boleh menghidupkan mikrofon semula."
 }

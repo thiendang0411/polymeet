@@ -812,5 +812,22 @@
  "call.backStay": "Você ainda está na chamada. Para sair, toque no botão vermelho Sair.",
  "room.backStay": "Você ainda está na sala. Para sair, use o botão Sair da sala.",
  "call.mini": "Minimizar (janela flutuante)",
- "call.miniClose": "Fechar janela mini"
+ "call.miniClose": "Fechar janela mini",
+ "hand.row": "{name} levantou a mão para falar",
+ "hand.you": "Você levantou a mão para falar",
+ "hand.more": "+{n} aguardando",
+ "hand.give": "Dar a palavra",
+ "hand.giveHint": "Toque para dar a palavra a {name}. Os microfones dos outros serão desligados.",
+ "hand.raisedSelf": "Mão levantada. O anfitrião verá seu nome na tela da reunião.",
+ "hand.speaker": "Permitir falar a qualquer momento",
+ "hand.unspeaker": "Remover permissão de falar a qualquer momento",
+ "hand.speakerOn": "{by} permitiu que você fale a qualquer momento na reunião.",
+ "hand.speakerOff": "{by} removeu sua permissão de falar a qualquer momento.",
+ "floor.now": "{name} está com a palavra",
+ "floor.youNow": "Você está com a palavra",
+ "floor.end": "Encerrar vez",
+ "floor.started": "Seu microfone foi desligado para que {name} fale. Agora só o anfitrião e as pessoas autorizadas podem falar.",
+ "floor.startedMod": "{name} está com a palavra. Os microfones dos outros foram desligados.",
+ "floor.you": "{by} deu a palavra a você. Ligue o microfone para falar.",
+ "floor.ended": "{name} terminou de falar. Todos podem ligar o microfone de novo."
 }

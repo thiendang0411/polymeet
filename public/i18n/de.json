@@ -812,5 +812,22 @@
  "call.backStay": "Sie sind noch im Anruf. Zum Verlassen tippen Sie auf die rote Taste „Verlassen“.",
  "room.backStay": "Sie sind noch im Besprechungsraum. Zum Verlassen nutzen Sie „Raum verlassen“.",
  "call.mini": "Minimieren (schwebendes Fenster)",
- "call.miniClose": "Minifenster schließen"
+ "call.miniClose": "Minifenster schließen",
+ "hand.row": "{name} meldet sich zu Wort",
+ "hand.you": "Sie haben sich zu Wort gemeldet",
+ "hand.more": "+{n} weitere warten",
+ "hand.give": "Wort erteilen",
+ "hand.giveHint": "Tippen, um {name} das Wort zu erteilen. Die Mikrofone der anderen werden stummgeschaltet.",
+ "hand.raisedSelf": "Hand gehoben. Der Gastgeber sieht Ihren Namen auf dem Meeting-Bildschirm.",
+ "hand.speaker": "Jederzeit sprechen erlauben",
+ "hand.unspeaker": "Jederzeit-Sprechen entziehen",
+ "hand.speakerOn": "{by} hat Ihnen erlaubt, jederzeit zu sprechen.",
+ "hand.speakerOff": "{by} hat Ihnen das Jederzeit-Sprechen entzogen.",
+ "floor.now": "{name} hat das Wort",
+ "floor.youNow": "Sie haben das Wort",
+ "floor.end": "Redebeitrag beenden",
+ "floor.started": "Ihr Mikrofon wurde stummgeschaltet, damit {name} sprechen kann. Nur der Gastgeber und berechtigte Personen können jetzt sprechen.",
+ "floor.startedMod": "{name} hat das Wort. Die Mikrofone der anderen wurden stummgeschaltet.",
+ "floor.you": "{by} erteilt Ihnen das Wort. Schalten Sie Ihr Mikrofon ein.",
+ "floor.ended": "{name} ist fertig. Alle können ihr Mikrofon wieder einschalten."
 }

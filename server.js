@@ -53,7 +53,8 @@ const COLORS = ['#b4541a', '#2f6f62', '#2c5f8a', '#6b4a86', '#8c3f5c', '#3f6b3a'
 // =================== Phòng (lưu xuống đĩa) ===================
 const rooms = new Map();
 const runtime = new Map(); // id -> { users, waiting, hostMuted }
-const rt = (id) => { if (!runtime.has(id)) runtime.set(id, { users: new Map(), waiting: new Map(), hostMuted: new Set(), observers: new Set() }); return runtime.get(id); };
+// floor: uid người đang được trao lời; floorLocked: các mic bị khoá vì lượt phát biểu đó; speakers: uid được nói xuyên suốt
+const rt = (id) => { if (!runtime.has(id)) runtime.set(id, { users: new Map(), waiting: new Map(), hostMuted: new Set(), observers: new Set(), floor: null, floorLocked: new Set(), speakers: new Set() }); return runtime.get(id); };
 
 for (const f of fs.readdirSync(ROOMS_DIR)) {
   try { const r = JSON.parse(fs.readFileSync(path.join(ROOMS_DIR, f), 'utf8')); rooms.set(r.id, r); } catch { /* bỏ qua */ }
@@ -1437,6 +1438,43 @@ function modAction(r, actor, action, target, value) {
     case 'stopCam': if (!tu) return false; force(tu.id, { cam: false }); return true;
     case 'stopScreen': if (!tu) return false; force(tu.id, { screen: false }); return true;
     case 'lowerHand': if (!tu) return false; force(tu.id, { hand: false }); return true;
+    // Trao lời: tắt và khoá mic mọi người, trừ chủ phòng, đồng chủ phòng, người được nói xuyên suốt và người được mời
+    case 'giveFloor': {
+      if (!tu || !tu.inCall) return false;
+      for (const u of R.users.values()) if (u.floor) { u.floor = false; io.to(roomId).emit('user-updated', strip(u)); }
+      R.floor = tu.uid;
+      Object.assign(tu, { floor: true, hand: false, handAt: 0 });
+      if (R.floorLocked.has(tu.uid) || tu.micLocked) { R.floorLocked.delete(tu.uid); setLock(tu, false); }
+      for (const u of R.users.values()) {
+        if (u.id === tu.id || u.id === actor.id || isMod(u) || u.speaker || !u.inCall) continue;
+        if (!u.micLocked) R.floorLocked.add(u.uid);
+        setLock(u, true); u.mic = false;
+        force(u.id, { mic: false, locked: true, floor: tu.name });
+        io.to(roomId).emit('user-updated', strip(u));
+      }
+      io.to(roomId).emit('user-updated', strip(tu));
+      force(tu.id, { hand: false, floorYou: true });
+      io.to(roomId).emit('floor', { name: tu.name, id: tu.id, by: actor.name });
+      return true;
+    }
+    case 'endFloor': {
+      let name = '';
+      for (const u of R.users.values()) if (u.floor) { name = u.name; u.floor = false; io.to(roomId).emit('user-updated', strip(u)); }
+      R.floor = null;
+      for (const u of R.users.values()) if (R.floorLocked.has(u.uid) && u.micLocked) { setLock(u, false); force(u.id, { micUnlocked: true, quiet: true }); io.to(roomId).emit('user-updated', strip(u)); }
+      R.floorLocked.clear();
+      io.to(roomId).emit('floor', { name: null, ended: name, by: actor.name });
+      return true;
+    }
+    case 'speaker': { // cho phép / bỏ quyền nói xuyên suốt (không bị tắt mic khi trao lời)
+      if (!tu) return false;
+      tu.speaker = !!value;
+      if (tu.speaker) { R.speakers.add(tu.uid); if (R.floorLocked.has(tu.uid)) { R.floorLocked.delete(tu.uid); setLock(tu, false); force(tu.id, { micUnlocked: true }); } }
+      else R.speakers.delete(tu.uid);
+      force(tu.id, { speaker: tu.speaker });
+      io.to(roomId).emit('user-updated', strip(tu));
+      return true;
+    }
     case 'lowerAll': for (const u of R.users.values()) if (u.hand) force(u.id, { hand: false }); return true;
     case 'removeFromCall': if (!tu || protectedFrom(tu) || !tu.inCall) return false; force(tu.id, { leaveCall: true }); return true;
     case 'muteAll':
@@ -1638,7 +1676,9 @@ io.on('connection', (socket) => {
     me = {
       id: socket.id, uid, did, name, lang, role, token, voice: voice === 'm' ? 'm' : 'f',
       color: COLORS[parseInt(sha(uid).slice(0, 6), 16) % COLORS.length],
-      mic: false, cam: false, hand: false, screen: false, inCall: false, micLocked: R.hostMuted.has(uid), joinedAt: back?.joinedAt || Date.now(), ip: ipAddr, away: false, visible: vis !== false,
+      mic: false, cam: false, hand: false, handAt: 0, screen: false, inCall: false, speaker: R.speakers.has(uid), floor: R.floor === uid,
+      // vào giữa lượt phát biểu của người khác: mic cũng bị khoá như mọi người
+      micLocked: R.hostMuted.has(uid) || (!!R.floor && R.floor !== uid && role !== 'host' && role !== 'cohost' && !R.speakers.has(uid) && (R.floorLocked.add(uid), R.hostMuted.add(uid), true)), joinedAt: back?.joinedAt || Date.now(), ip: ipAddr, away: false, visible: vis !== false,
     };
     R.users.set(socket.id, me);
     socket.join(roomId);
@@ -1719,7 +1759,7 @@ io.on('connection', (socket) => {
     if ('voice' in patch) me.voice = patch.voice === 'm' ? 'm' : 'f';
     if ('mic' in patch) me.mic = !!patch.mic && !R.hostMuted.has(me.uid);
     if ('cam' in patch) me.cam = !!patch.cam;
-    if ('hand' in patch) me.hand = !!patch.hand;
+    if ('hand' in patch) { const up = !!patch.hand; if (up && !me.hand) me.handAt = Date.now(); if (!up) me.handAt = 0; me.hand = up; }
     if ('stt' in patch) me.stt = !!patch.stt; // người này có gửi phụ đề (để người nghe biết có hạ giọng gốc hay không)
     if ('inCall' in patch) me.inCall = !!patch.inCall;
     if ('screen' in patch) {
@@ -1728,7 +1768,7 @@ io.on('connection', (socket) => {
       if (me.screen !== want) R.sd = null; // bắt đầu hoặc dừng chia sẻ: xóa nét vẽ cũ
       me.screen = want;
     }
-    if (!me.inCall) { Object.assign(me, { mic: false, cam: false, screen: false, hand: false, sfu: 0 }); R.sfu?.delete(socket.id); }
+    if (!me.inCall) { Object.assign(me, { mic: false, cam: false, screen: false, hand: false, handAt: 0, sfu: 0 }); R.sfu?.delete(socket.id); }
     io.to(roomId).emit('user-updated', strip(me));
   });
 

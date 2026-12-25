@@ -812,5 +812,22 @@
  "call.backStay": "您仍在通话中。如需离开，请点击红色的离开按钮。",
  "room.backStay": "您仍在会议室中。如需离开，请使用“离开会议室”按钮。",
  "call.mini": "最小化（页面内浮窗）",
- "call.miniClose": "关闭小窗"
+ "call.miniClose": "关闭小窗",
+ "hand.row": "{name} 举手请求发言",
+ "hand.you": "你已举手请求发言",
+ "hand.more": "还有 {n} 人在等待",
+ "hand.give": "请发言",
+ "hand.giveHint": "点击让 {name} 发言，其他人的麦克风将自动关闭。",
+ "hand.raisedSelf": "已举手，主持人会在会议画面上看到你的名字。",
+ "hand.speaker": "允许随时发言",
+ "hand.unspeaker": "取消随时发言权限",
+ "hand.speakerOn": "{by} 已允许你在本次会议中随时发言。",
+ "hand.speakerOff": "{by} 已取消你的随时发言权限。",
+ "floor.now": "{name} 正在发言",
+ "floor.youNow": "轮到你发言",
+ "floor.end": "结束发言",
+ "floor.started": "你的麦克风已关闭，以便 {name} 发言。现在只有主持人和获准的人可以说话。",
+ "floor.startedMod": "{name} 正在发言，其他人的麦克风已关闭。",
+ "floor.you": "{by} 请你发言，打开麦克风即可说话。",
+ "floor.ended": "{name} 已发言完毕，大家可以重新打开麦克风。"
 }

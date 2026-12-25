@@ -812,5 +812,22 @@
  "call.backStay": "아직 통화 중입니다. 나가려면 빨간색 나가기 버튼을 누르세요.",
  "room.backStay": "아직 회의실에 있습니다. 나가려면 회의실 나가기 버튼을 사용하세요.",
  "call.mini": "최소화(페이지 안 작은 창)",
- "call.miniClose": "작은 창 닫기"
+ "call.miniClose": "작은 창 닫기",
+ "hand.row": "{name}님이 발언하려고 손을 들었습니다",
+ "hand.you": "발언하려고 손을 들었습니다",
+ "hand.more": "{n}명 더 대기 중",
+ "hand.give": "발언 허용",
+ "hand.giveHint": "눌러서 {name}님이 발언하게 합니다. 다른 사람의 마이크는 자동으로 꺼집니다.",
+ "hand.raisedSelf": "손을 들었습니다. 호스트 화면에 이름이 표시됩니다.",
+ "hand.speaker": "언제든 발언 허용",
+ "hand.unspeaker": "언제든 발언 권한 해제",
+ "hand.speakerOn": "{by}님이 이 회의에서 언제든 발언할 수 있도록 허용했습니다.",
+ "hand.speakerOff": "{by}님이 언제든 발언 권한을 해제했습니다.",
+ "floor.now": "{name}님이 발언 중",
+ "floor.youNow": "발언 차례입니다",
+ "floor.end": "발언 종료",
+ "floor.started": "{name}님이 발언할 수 있도록 마이크가 꺼졌습니다. 지금은 호스트와 허용된 사람만 말할 수 있습니다.",
+ "floor.startedMod": "{name}님이 발언 중입니다. 다른 사람의 마이크가 꺼졌습니다.",
+ "floor.you": "{by}님이 발언을 요청했습니다. 마이크를 켜고 말하세요.",
+ "floor.ended": "{name}님의 발언이 끝났습니다. 다시 마이크를 켤 수 있습니다."
 }

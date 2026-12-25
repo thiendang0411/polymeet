@@ -812,5 +812,22 @@
  "call.backStay": "Bạn vẫn đang trong cuộc gọi. Muốn rời thì bấm nút đỏ (Rời).",
  "room.backStay": "Bạn vẫn đang trong phòng họp. Muốn rời thì dùng nút Rời phòng.",
  "call.mini": "Thu nhỏ (ô nổi trong trang)",
- "call.miniClose": "Đóng ô nhỏ"
+ "call.miniClose": "Đóng ô nhỏ",
+ "hand.row": "{name} đang giơ tay xin phát biểu",
+ "hand.you": "Bạn đang giơ tay xin phát biểu",
+ "hand.more": "+{n} người khác đang chờ",
+ "hand.give": "Mời nói",
+ "hand.giveHint": "Bấm để mời {name} phát biểu. Mic của những người khác sẽ tự tắt.",
+ "hand.raisedSelf": "Đã giơ tay. Chủ phòng sẽ thấy tên bạn trên màn hình họp.",
+ "hand.speaker": "Cho phép nói xuyên suốt",
+ "hand.unspeaker": "Bỏ quyền nói xuyên suốt",
+ "hand.speakerOn": "{by} đã cho phép bạn nói xuyên suốt cuộc họp.",
+ "hand.speakerOff": "{by} đã bỏ quyền nói xuyên suốt của bạn.",
+ "floor.now": "{name} đang phát biểu",
+ "floor.youNow": "Bạn đang phát biểu",
+ "floor.end": "Kết thúc lượt",
+ "floor.started": "Mic của bạn đã được tắt để {name} phát biểu. Lúc này chỉ chủ phòng và người được cho phép mới nói được.",
+ "floor.startedMod": "{name} đang phát biểu. Mic của những người khác đã được tắt.",
+ "floor.you": "{by} mời bạn phát biểu. Bật mic để nói.",
+ "floor.ended": "{name} đã phát biểu xong. Mọi người có thể bật lại mic."
 }
