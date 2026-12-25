@@ -2681,32 +2681,44 @@
     else if (ended) toast(t('floor.ended', { name: ended }), { ms: 7000 });
     renderHandBar();
   });
+  // Một dải kính mờ mảnh nằm trên hàng tiêu đề (không che khung hình). Chữ dài quá thì chạy ngang, rê chuột / chạm thì dừng.
   function renderHandBar() {
     const bar = $('#handBar'); if (!bar) return;
     const users = [...S.users.values()].filter((u) => u.inCall || u.id === S.me?.id);
     const speaking = users.find((u) => u.floor);
     const hands = users.filter((u) => u.hand).sort((a, b) => (a.handAt || 0) - (b.handAt || 0));
     const canMod = amMod();
-    bar.replaceChildren();
-    if (!S.inCall || (!speaking && !hands.length)) { bar.classList.add('hidden'); return; }
-    bar.classList.remove('hidden');
-    if (speaking) {
-      const me = speaking.id === S.me?.id;
-      bar.append(h('div', { class: 'hb-row floor' }, h('span', { class: 'hb-ic', html: icon('mic') }),
-        h('span', { class: 'hb-txt' }, me ? t('floor.youNow') : t('floor.now', { name: speaking.name })),
-        canMod ? h('button', { class: 'hb-btn', onclick: () => mod('endFloor') }, t('floor.end')) : ''));
-    }
-    hands.slice(0, 3).forEach((u, i) => {
-      const me = u.id === S.me?.id, give = canMod && !me;
-      const row = h(give ? 'button' : 'div', { class: `hb-row${give ? ' act' : ''}`, title: give ? t('hand.giveHint', { name: u.name }) : '', onclick: give ? () => mod('giveFloor', u.id) : null },
-        h('span', { class: 'hb-n' }, String(i + 1)), h('span', { class: 'hb-ic', html: icon('hand') }),
-        h('span', { class: 'hb-txt' }, me ? t('hand.you') : t('hand.row', { name: u.name })),
-        give ? h('span', { class: 'hb-go' }, t('hand.give')) : '');
-      if (me) row.append(h('button', { class: 'hb-btn', onclick: (e) => { e.stopPropagation(); $('#cHand').click(); } }, t('menu.lowerHand')));
-      bar.append(row);
+    const show = S.inCall && (speaking || hands.length);
+    bar.classList.toggle('hidden', !show); $('#stage')?.classList.toggle('has-hands', !!show);
+    if (!show) return bar.replaceChildren();
+    const chips = () => {
+      const out = [];
+      if (speaking) {
+        const me = speaking.id === S.me?.id;
+        out.push(h('span', { class: 'hb-chip floor' }, h('i', { class: 'hb-dot' }), me ? t('floor.youNow') : t('floor.now', { name: speaking.name }),
+          canMod ? h('button', { class: 'hb-act', title: t('floor.end'), onclick: () => mod('endFloor') }, t('floor.end')) : ''));
+      }
+      hands.slice(0, 3).forEach((u, i) => {
+        const me = u.id === S.me?.id, give = canMod && !me;
+        out.push(h(give ? 'button' : 'span', { class: `hb-chip${give ? ' act' : ''}`, title: give ? t('hand.giveHint', { name: u.name }) : '', onclick: give ? () => mod('giveFloor', u.id) : null },
+          h('b', { class: 'hb-n' }, String(i + 1)), h('span', { class: 'hb-ic', html: icon('hand') }), me ? t('hand.you') : t('hand.row', { name: u.name }),
+          give ? h('span', { class: 'hb-act' }, t('hand.give')) : '',
+          me ? h('button', { class: 'hb-act', onclick: (e) => { e.stopPropagation(); $('#cHand').click(); } }, t('menu.lowerHand')) : ''));
+      });
+      if (hands.length > 3) out.push(h('span', { class: 'hb-chip more' }, t('hand.more', { n: hands.length - 3 })));
+      return out;
+    };
+    const track = h('div', { class: 'hb-track' }, h('div', { class: 'hb-seq' }, ...chips()));
+    bar.replaceChildren(track);
+    requestAnimationFrame(() => { // dài hơn dải thì cho chạy ngang, nối vòng liền mạch
+      const seq = track.firstChild;
+      if (!seq || seq.scrollWidth <= bar.clientWidth - 8) return;
+      track.append(h('div', { class: 'hb-seq', 'aria-hidden': 'true' }, ...chips()));
+      track.classList.add('run');
+      track.style.setProperty('--hb-dur', `${Math.max(8, Math.round(seq.scrollWidth / 45))}s`);
     });
-    if (hands.length > 3) bar.append(h('div', { class: 'hb-more' }, t('hand.more', { n: hands.length - 3 })));
   }
+  addEventListener('resize', () => { if (!$('#handBar')?.classList.contains('hidden')) renderHandBar(); });
 
   // ================= Speech-to-text =================
   let rec = null, recWanted = false, segN = 0, ver = 0, lastInterim = 0, interimTimer = null;

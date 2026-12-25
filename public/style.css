@@ -1273,23 +1273,35 @@ body.meets-open .meet-col { display: flex; } body.meets-open .meet-fab { display
 @media (prefers-reduced-motion: reduce) { .mini-view { transition: none; } }
 .mini-view.self video { transform: scaleX(-1); }
 
-/* Thanh giơ tay xin phát biểu (trên cùng màn hình họp) */
-#stage .hand-bar { position: absolute; top: 58px; left: 50%; transform: translateX(-50%); z-index: 6; width: min(520px, calc(100% - 24px));
-  display: flex; flex-direction: column; gap: 6px; pointer-events: none; }
+/* Dải giơ tay: kính mờ mảnh, nằm trên hàng tiêu đề, không che khung hình */
+#stage .hand-bar { position: absolute; top: 12px; left: 50%; transform: translateX(-50%); z-index: 6; height: 32px;
+  width: max-content; max-width: min(620px, calc(100% - 150px)); overflow: hidden; border-radius: 999px;
+  background: rgba(255, 255, 255, .32); -webkit-backdrop-filter: blur(18px) saturate(170%); backdrop-filter: blur(18px) saturate(170%);
+  box-shadow: inset 0 0 0 1px rgba(255,255,255,.55), 0 4px 18px rgba(20, 20, 40, .10);
+  -webkit-mask-image: linear-gradient(90deg, transparent 0, #000 14px, #000 calc(100% - 14px), transparent 100%);
+          mask-image: linear-gradient(90deg, transparent 0, #000 14px, #000 calc(100% - 14px), transparent 100%);
+  animation: hb-in .3s ease; }
 .hand-bar.hidden { display: none; }
-.hand-bar .hb-row { pointer-events: auto; display: flex; align-items: center; gap: 10px; width: 100%; padding: 8px 10px 8px 12px; border-radius: 14px;
-  background: rgba(255, 248, 230, .96); color: #4a2c00; box-shadow: 0 6px 20px rgba(0,0,0,.18), inset 0 0 0 1px rgba(214,110,0,.25);
-  font-size: 14px; font-weight: 600; text-align: left; animation: hb-in .25s ease; }
-.hand-bar .hb-row.floor { background: rgba(232, 248, 236, .97); color: #0c4a22; box-shadow: 0 6px 20px rgba(0,0,0,.18), inset 0 0 0 1px rgba(48,177,88,.35); }
-.hand-bar .hb-row.act { cursor: pointer; }
-.hand-bar .hb-row.act:hover, .hand-bar .hb-row.act:focus-visible { background: #fff; outline: 2px solid var(--amber, #ff9f0a); }
-.hand-bar .hb-n { flex: none; width: 22px; height: 22px; border-radius: 50%; display: grid; place-items: center; background: #ff9f0a; color: #fff; font-size: 12px; }
-.hand-bar .hb-ic { flex: none; display: grid; }
-.hand-bar .hb-ic svg { width: 18px; height: 18px; }
-.hand-bar .hb-txt { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.hand-bar .hb-go { flex: none; font-size: 12px; padding: 4px 10px; border-radius: 999px; background: #ff9f0a; color: #fff; }
-.hand-bar .hb-btn { flex: none; font-size: 12px; font-weight: 600; padding: 5px 10px; border-radius: 999px; background: rgba(0,0,0,.08); color: inherit; }
-.hand-bar .hb-more { pointer-events: auto; align-self: center; font-size: 12px; font-weight: 600; padding: 3px 10px; border-radius: 999px; background: rgba(255,248,230,.92); color: #6b4300; }
-@keyframes hb-in { from { opacity: 0; transform: translateY(-6px); } }
-@media (max-width: 600px) { #stage .hand-bar { top: 48px; } .hand-bar .hb-row { font-size: 13px; } }
-@media (prefers-reduced-motion: reduce) { .hand-bar .hb-row { animation: none; } }
+#stage.has-hands .stage-title { visibility: hidden; }
+.hand-bar .hb-track { display: flex; height: 100%; width: max-content; }
+.hand-bar .hb-track.run { animation: hb-run var(--hb-dur, 14s) linear infinite; }
+.hand-bar:hover .hb-track.run, .hand-bar:focus-within .hb-track.run { animation-play-state: paused; }
+.hand-bar .hb-seq { display: flex; align-items: center; gap: 6px; padding: 0 14px; height: 100%; flex: none; }
+.hand-bar .hb-chip { display: inline-flex; align-items: center; gap: 6px; height: 24px; padding: 0 4px 0 6px; border-radius: 999px; white-space: nowrap;
+  font-size: 13px; font-weight: 600; color: #3d2a08; background: transparent; }
+.hand-bar .hb-chip + .hb-chip::before { content: ''; width: 1px; height: 14px; margin-right: 8px; background: rgba(60,60,67,.22); }
+.hand-bar .hb-chip.act { cursor: pointer; }
+.hand-bar .hb-chip.act:hover, .hand-bar .hb-chip.act:focus-visible { background: rgba(255,255,255,.55); outline: none; }
+.hand-bar .hb-chip.floor { color: #0e5a2b; }
+.hand-bar .hb-chip.more { color: var(--mute); font-weight: 500; }
+.hand-bar .hb-n { width: 18px; height: 18px; border-radius: 50%; display: grid; place-items: center; font-size: 11px; color: #fff; background: rgba(255,159,10,.9); }
+.hand-bar .hb-ic { display: grid; color: #d97800; }
+.hand-bar .hb-ic svg { width: 15px; height: 15px; }
+.hand-bar .hb-dot { width: 8px; height: 8px; border-radius: 50%; background: #30b158; box-shadow: 0 0 0 3px rgba(48,177,88,.22); }
+.hand-bar .hb-act { font-size: 11px; font-weight: 600; padding: 2px 8px; border-radius: 999px; color: inherit; background: rgba(255,255,255,.6);
+  box-shadow: inset 0 0 0 1px rgba(60,60,67,.12); }
+.hand-bar .hb-chip.act .hb-act { color: #fff; background: rgba(255,140,0,.85); box-shadow: none; }
+@keyframes hb-in { from { opacity: 0; transform: translate(-50%, -4px); } }
+@keyframes hb-run { to { transform: translateX(-50%); } }
+@media (max-width: 600px) { #stage .hand-bar { top: 10px; height: 28px; max-width: calc(100% - 96px); } .hand-bar .hb-chip { font-size: 12px; } }
+@media (prefers-reduced-motion: reduce) { #stage .hand-bar { animation: none; } .hand-bar .hb-track.run { animation: none; } #stage .hand-bar { overflow-x: auto; } }
