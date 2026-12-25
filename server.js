@@ -1798,7 +1798,9 @@ io.on('connection', (socket) => {
       if (q.a === 'pull') {
         const src = R.sfu.get(String(q.from)), who = R.users.get(String(q.from));
         if (!src || !who?.inCall || !src.tracks.length) return ack({ error: 'nosource' });
-        const j = await sfuApi(`sessions/${sid}/tracks/new`, 'POST', { tracks: src.tracks.map((n) => ({ location: 'remote', sessionId: src.sid, trackName: n })) });
+        const only = Array.isArray(q.only) ? src.tracks.filter((n) => q.only.includes(n)) : src.tracks;
+        if (!only.length) return ack({ error: 'bad' });
+        const j = await sfuApi(`sessions/${sid}/tracks/new`, 'POST', { tracks: only.map((n) => ({ location: 'remote', sessionId: src.sid, trackName: n })) });
         return ack({ sdp: j.sessionDescription, renego: !!j.requiresImmediateRenegotiation, ver: src.ver,
           tracks: (j.tracks || []).map((t) => ({ mid: t.mid, trackName: t.trackName, error: t.errorCode || null })) });
       }

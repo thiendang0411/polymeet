@@ -2003,7 +2003,7 @@
   }
   function teardownCall(notify) {
     stopStt(); stopSpeech(); screenPen?.detach();
-    sfuStop();
+    sfuStop(true);
     for (const id of [...S.peers.keys()]) closePeer(id);
     [S.micTrack, S.screenTrack].forEach((tr) => tr?.stop()); camStop();
     Object.assign(S, { micTrack: null, camTrack: null, screenTrack: null, micOn: false, camOn: false, screenOn: false, handOn: false, inCall: false, callReady: false, spotlight: null });
@@ -2201,8 +2201,9 @@
     }
   }, 3000);
   function applyLocalTracks(peer) {
-    peer.aSender?.replaceTrack(S.micTrack || null).catch?.(() => {});
-    peer.vSender?.replaceTrack(S.screenTrack || (S.camOn ? S.camTrack : null) || null).catch?.(() => {});
+    const bl = peer.isSfu ? sfuBlank() : null;
+    peer.aSender?.replaceTrack(S.micTrack || bl?.a || null).catch?.(() => {});
+    peer.vSender?.replaceTrack(S.screenTrack || (S.camOn ? S.camTrack : null) || bl?.v || null).catch?.(() => {});
     if (peer.vSender && (S.screenTrack || peer.isSfu)) {
       const p = peer.vSender.getParameters(); p.encodings ||= [{}];
       if (p.encodings[0]) { p.encodings[0].maxBitrate = S.screenTrack ? 2_500_000 : 900_000; peer.vSender.setParameters(p).catch(() => {}); }
@@ -2261,13 +2262,20 @@
   // Cloudflare chỉ nhận một lần đàm phán mỗi lúc: xếp hàng mọi thao tác
   const sfuRun = (fn) => (SFU.q = SFU.q.then(fn).catch((e) => console.warn('sfu', e)));
   // Luồng giữ chỗ khi chưa bật micro/camera: Cloudflare cần biết trước có luồng tiếng và luồng hình
+  // Tắt camera/micro thì gửi luồng giữ chỗ rất nhẹ (khung đen 1 hình/giây, tiếng im lặng) thay vì ngắt hẳn:
+  // Cloudflare chỉ chuyển cho người khác những luồng đang có dữ liệu.
   function blankTrack(kind) {
     if (kind === 'audio') { audioCtx ||= new AudioContext(); return audioCtx.createMediaStreamDestination().stream.getAudioTracks()[0]; }
-    const c = document.createElement('canvas'); c.width = 16; c.height = 16; c.getContext('2d').fillRect(0, 0, 16, 16);
-    return c.captureStream(1).getVideoTracks()[0];
+    const c = document.createElement('canvas'); c.width = 16; c.height = 16;
+    const x = c.getContext('2d'), paint = () => { x.fillStyle = '#000'; x.fillRect(0, 0, 16, 16); };
+    paint(); const tr = c.captureStream(1).getVideoTracks()[0];
+    const tm = setInterval(() => (tr.readyState === 'ended' ? clearInterval(tm) : paint()), 1000);
+    return tr;
   }
-  function sfuStop() {
+  function sfuBlank() { if (!SFU.blank || SFU.blank.a.readyState === 'ended') SFU.blank = { a: blankTrack('audio'), v: blankTrack('video') }; return SFU.blank; }
+  function sfuStop(end) {
     SFU.gen++; SFU.ready = false; SFU.pub = null; SFU.mids.clear(); SFU.warned = false;
+    if (end && SFU.blank) { SFU.blank.a.stop(); SFU.blank.v.stop(); SFU.blank = null; }
     try { SFU.pc?.close(); } catch { /* */ }
     SFU.pc = null; SFU.q = Promise.resolve();
   }
@@ -2276,15 +2284,15 @@
     const gen = SFU.gen, pc = new RTCPeerConnection({ ...ICE, bundlePolicy: 'max-bundle' });
     Object.assign(SFU, { pc, born: Date.now(), since: Date.now() });
     // đường nối cũ đã bỏ: mọi luồng đã nhận phải xin lại
-    for (const p of S.peers.values()) if (p.sfu) { p.ver = p.want = null; p.mids = []; }
+    for (const p of S.peers.values()) if (p.sfu) { p.ver = p.want = null; p.mids = []; p.got = new Set(); }
     pc.ontrack = (e) => { const m = SFU.mids.get(e.transceiver?.mid); if (m && gen === SFU.gen) sfuGotTrack(m.id, e.track); };
     pc.onconnectionstatechange = () => {
       SFU.since = Date.now();
       if (pc.connectionState === 'connected') { SFU.warned = false; $$('#rtcAudio audio').forEach((a) => playTile(a)); }
     };
-    const ph = [S.micTrack ? null : blankTrack('audio'), S.screenTrack || (S.camOn && S.camTrack) ? null : blankTrack('video')];
-    const a = pc.addTransceiver(S.micTrack || ph[0], { direction: 'sendonly' });
-    const v = pc.addTransceiver(S.screenTrack || (S.camOn && S.camTrack) || ph[1], { direction: 'sendonly' });
+    const bl = sfuBlank();
+    const a = pc.addTransceiver(S.micTrack || bl.a, { direction: 'sendonly' });
+    const v = pc.addTransceiver(S.screenTrack || (S.camOn && S.camTrack) || bl.v, { direction: 'sendonly' });
     SFU.pub = { aSender: a.sender, vSender: v.sender, isSfu: true };
     await sfuRun(async () => {
       await sfuAsk({ a: 'new' });
@@ -2297,13 +2305,12 @@
     });
     if (gen !== SFU.gen) return;
     if (SFU.pub) applyLocalTracks(SFU.pub);
-    ph.forEach((tr) => tr?.stop());
     if (SFU.ready) for (const u of S.users.values()) sfuSync(u.id);
   }
   function sfuPeer(id) {
     const audio = h('audio', { autoplay: '', playsinline: '' });
     rtcAudioBox().append(audio);
-    const p = { sfu: true, pc: null, stream: new MediaStream(), audio, mids: [], ver: null, want: null, askAt: 0, born: Date.now() };
+    const p = { sfu: true, pc: null, stream: new MediaStream(), audio, mids: [], got: new Set(), ver: null, want: null, askAt: 0, born: Date.now() };
     S.peers.set(id, p);
     const v = $(`#tile-${CSS.escape(id)} video`); if (v) v.srcObject = p.stream;
     return p;
@@ -2318,17 +2325,21 @@
     const gen = SFU.gen;
     sfuRun(() => gen === SFU.gen && sfuPull(id, u.sfu, p));
   }
-  async function sfuPull(id, ver, p) {
+  async function sfuPull(id, ver, p, only) {
     const pc = SFU.pc, gen = SFU.gen;
     if (S.peers.get(id) !== p || p.want !== ver || !SFU.ready) return;
-    if (p.mids.length) { const old = p.mids; p.mids = []; await sfuClose(old).catch(() => {}); }
-    p.stream.getTracks().forEach((tr) => p.stream.removeTrack(tr));
+    if (!only) {
+      if (p.mids.length) { const old = p.mids; p.mids = []; await sfuClose(old).catch(() => {}); }
+      p.stream.getTracks().forEach((tr) => p.stream.removeTrack(tr));
+      p.got = new Set();
+    }
     let r;
-    try { r = await sfuAsk({ a: 'pull', from: id }); } catch (e) { p.want = null; throw e; }
+    try { r = await sfuAsk({ a: 'pull', from: id, only }); } catch (e) { p.want = null; throw e; }
     if (gen !== SFU.gen) return;
     const got = (r.tracks || []).filter((x) => x.mid && !x.error);
-    for (const x of got) SFU.mids.set(x.mid, { id, kind: x.trackName });
-    p.mids = got.map((x) => x.mid);
+    for (const x of got) { SFU.mids.set(x.mid, { id, kind: x.trackName }); p.got.add(x.trackName); }
+    p.mids = [...p.mids, ...got.map((x) => x.mid)];
+    p.tryAt = Date.now();
     if (r.renego && r.sdp) {
       await pc.setRemoteDescription(r.sdp);
       await pc.setLocalDescription(await pc.createAnswer());
@@ -2369,7 +2380,13 @@
       const p = S.peers.get(u.id);
       if (p?.want && now - p.askAt > 20000) p.want = null; // nhận luồng không xong: thử lại
       sfuSync(u.id);
-      if (p?.ver === u.sfu) { linkSince.delete(u.id); continue; }
+      if (p?.ver === u.sfu && !p.want && p.got.size < 2 && now - (p.tryAt || 0) > 5000) {
+        // luồng nào chưa nhận được (ví dụ người đó vừa vào, chưa có dữ liệu): xin lại riêng luồng đó
+        const only = ['a', 'v'].filter((n) => !p.got.has(n)), gen = SFU.gen;
+        p.want = u.sfu; p.askAt = now; p.tryAt = now;
+        sfuRun(() => gen === SFU.gen && sfuPull(u.id, u.sfu, p, only));
+      }
+      if (p?.ver === u.sfu && p.got.has('a')) { linkSince.delete(u.id); continue; }
       if (!linkSince.has(u.id)) linkSince.set(u.id, now);
       if (now - linkSince.get(u.id) > 40000 && !linkWarned.has(u.id)) { linkWarned.add(u.id); toast(t('call.noLink', { name: u.name }), { ms: 12000 }); }
     }
