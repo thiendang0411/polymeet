@@ -1977,6 +1977,9 @@
       S.micTrack.enabled = S.micOn;
     } catch { S.micTrack = null; S.micOn = false; toast(t('err.noMicCall'), { ms: 4500 }); }
     if (!SR) toast(t('err.noStt'), { ms: 6000 });
+    // Điện thoại (Android, iPhone): bộ chuyển giọng nói thành chữ của trình duyệt giành micro với cuộc gọi,
+    // người khác sẽ không nghe được tiếng mình. Nên mặc định tắt phụ đề trên điện thoại.
+    if (SR && noHover()) { S.sttOn = false; toast(t('call.sttPhone'), { ms: 9000 }); }
     S.inCall = true; document.body.classList.add('calling'); setTimeout(() => dispatchEvent(new Event('resize')), 60);
     const app = $('#app');
     app.classList.add('in-call'); app.classList.add('no-panel');
@@ -1986,7 +1989,7 @@
     $('#grid').innerHTML = '';
     addTile(S.me.id, true);
     await iceJob;
-    socket.emit('update-me', { inCall: true, mic: S.micOn });
+    socket.emit('update-me', { inCall: true, mic: S.micOn, stt: !!SR && S.sttOn });
     for (const u of S.users.values()) if (u.inCall && u.id !== S.me.id) { addTile(u.id); createPeer(u.id, true); }
     unlockAudio();
     refreshControls(); renderCallCard(); startStt(); updateStage(); renderRoom();
@@ -2088,7 +2091,7 @@
       const v = $(`#tile-${CSS.escape(id)} video`); const u = S.users.get(id);
       if (!v || !u) continue;
       v.muted = S.localMuted.has(u.uid);
-      v.volume = S.prefs.tts && u.lang !== S.lang ? S.prefs.origVol / 100 : 1;
+      v.volume = S.prefs.tts && u.lang !== S.lang && u.stt !== false ? S.prefs.origVol / 100 : 1;
     }
   }
 
@@ -2348,7 +2351,8 @@
   $('#cStt').onclick = () => {
     if (!SR) return toast(t('err.noStt'));
     S.sttOn = !S.sttOn; S.sttOn ? startStt() : stopStt(); refreshControls();
-    toast(t(S.sttOn ? 'toast.sttOn' : 'toast.sttOff'));
+    socket.emit('update-me', { stt: S.sttOn });
+    toast(S.sttOn && noHover() ? t('call.sttPhoneOn') : t(S.sttOn ? 'toast.sttOn' : 'toast.sttOff'), { ms: S.sttOn && noHover() ? 9000 : undefined });
   };
   $('#cTts').onclick = () => { S.prefs.tts = !S.prefs.tts; savePrefs(); applyPrefs(); toast(t(S.prefs.tts ? 'toast.ttsOn' : 'toast.ttsOff')); };
 
@@ -2383,7 +2387,7 @@
       interim = interim.trim();
       if (interim) sendInterim(interim);
     };
-    rec.onerror = (e) => { if (e.error === 'not-allowed' || e.error === 'service-not-allowed') { S.sttOn = false; recWanted = false; refreshControls(); toast(t('err.sttDenied')); } };
+    rec.onerror = (e) => { if (e.error === 'not-allowed' || e.error === 'service-not-allowed') { S.sttOn = false; recWanted = false; socket.emit('update-me', { stt: false }); refreshControls(); toast(t('err.sttDenied')); } };
     rec.onend = () => { rec = null; if (recWanted) setTimeout(startStt, 150); };
     try { rec.start(); } catch { rec = null; }
   }

@@ -805,5 +805,7 @@
  "qz.fail": "发送失败，请重试。",
  "call.soundBlocked": "浏览器正在阻止通话声音。",
  "call.soundOn": "开启声音",
- "call.noLink": "无法连接到 {name}。其中一方的网络阻止了通话。"
+ "call.noLink": "无法连接到 {name}。其中一方的网络阻止了通话。",
+ "call.sttPhone": "在手机上，语音字幕已关闭，以便大家清楚听到您的声音。如需要可通过字幕按钮开启。",
+ "call.sttPhoneOn": "字幕已开启。在手机上，其他人可能听不到您的声音。"
 }

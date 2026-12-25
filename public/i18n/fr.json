@@ -805,5 +805,7 @@
  "qz.fail": "Envoi impossible. Réessayez.",
  "call.soundBlocked": "Votre navigateur bloque le son de l’appel.",
  "call.soundOn": "Activer le son",
- "call.noLink": "Impossible de se connecter à {name}. L’un des réseaux bloque l’appel."
+ "call.noLink": "Impossible de se connecter à {name}. L’un des réseaux bloque l’appel.",
+ "call.sttPhone": "Sur téléphone, les sous-titres vocaux sont désactivés pour que tout le monde vous entende bien. Activez-les avec le bouton Sous-titres si besoin.",
+ "call.sttPhoneOn": "Sous-titres activés. Sur téléphone, les autres risquent de ne pas vous entendre."
 }

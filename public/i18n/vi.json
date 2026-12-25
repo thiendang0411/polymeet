@@ -805,5 +805,7 @@
  "qz.fail": "Chưa gửi được. Hãy thử lại.",
  "call.soundBlocked": "Trình duyệt đang chặn âm thanh cuộc gọi.",
  "call.soundOn": "Bật âm thanh",
- "call.noLink": "Không kết nối được với {name}. Mạng của một trong hai bên đang chặn cuộc gọi."
+ "call.noLink": "Không kết nối được với {name}. Mạng của một trong hai bên đang chặn cuộc gọi.",
+ "call.sttPhone": "Trên điện thoại, phụ đề giọng nói được tắt để mọi người nghe rõ tiếng bạn. Bật lại ở nút Phụ đề nếu cần.",
+ "call.sttPhoneOn": "Đã bật phụ đề. Trên điện thoại, người khác có thể không nghe được tiếng bạn."
 }

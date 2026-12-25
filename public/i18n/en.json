@@ -805,5 +805,7 @@
  "qz.fail": "Could not send. Please try again.",
  "call.soundBlocked": "Your browser is blocking call audio.",
  "call.soundOn": "Turn on sound",
- "call.noLink": "Can’t connect to {name}. One of your networks is blocking the call."
+ "call.noLink": "Can’t connect to {name}. One of your networks is blocking the call.",
+ "call.sttPhone": "On phones, voice captions are off so everyone can hear you clearly. Turn them on with the Captions button if needed.",
+ "call.sttPhoneOn": "Captions on. On phones, others may not be able to hear you."
 }

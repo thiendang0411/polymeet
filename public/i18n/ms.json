@@ -805,5 +805,7 @@
  "qz.fail": "Tidak dapat dihantar. Cuba lagi.",
  "call.soundBlocked": "Pelayar anda menyekat bunyi panggilan.",
  "call.soundOn": "Hidupkan bunyi",
- "call.noLink": "Tidak dapat bersambung dengan {name}. Salah satu rangkaian menyekat panggilan."
+ "call.noLink": "Tidak dapat bersambung dengan {name}. Salah satu rangkaian menyekat panggilan.",
+ "call.sttPhone": "Di telefon, sari kata suara dimatikan supaya semua orang mendengar anda dengan jelas. Hidupkan melalui butang Sari kata jika perlu.",
+ "call.sttPhoneOn": "Sari kata dihidupkan. Di telefon, orang lain mungkin tidak dapat mendengar anda."
 }

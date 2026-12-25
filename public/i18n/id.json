@@ -805,5 +805,7 @@
  "qz.fail": "Gagal mengirim. Coba lagi.",
  "call.soundBlocked": "Browser Anda memblokir suara panggilan.",
  "call.soundOn": "Nyalakan suara",
- "call.noLink": "Tidak dapat terhubung ke {name}. Salah satu jaringan memblokir panggilan."
+ "call.noLink": "Tidak dapat terhubung ke {name}. Salah satu jaringan memblokir panggilan.",
+ "call.sttPhone": "Di ponsel, teks suara dimatikan agar semua orang mendengar Anda dengan jelas. Aktifkan lewat tombol Teks jika perlu.",
+ "call.sttPhoneOn": "Teks aktif. Di ponsel, orang lain mungkin tidak dapat mendengar Anda."
 }

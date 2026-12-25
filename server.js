@@ -1705,6 +1705,7 @@ io.on('connection', (socket) => {
     if ('mic' in patch) me.mic = !!patch.mic && !R.hostMuted.has(me.uid);
     if ('cam' in patch) me.cam = !!patch.cam;
     if ('hand' in patch) me.hand = !!patch.hand;
+    if ('stt' in patch) me.stt = !!patch.stt; // người này có gửi phụ đề (để người nghe biết có hạ giọng gốc hay không)
     if ('inCall' in patch) me.inCall = !!patch.inCall;
     if ('screen' in patch) {
       const want = !!patch.screen && (room.settings.allowShare || isMod(me));

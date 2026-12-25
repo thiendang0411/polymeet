@@ -805,5 +805,7 @@
  "qz.fail": "Não foi possível enviar. Tente de novo.",
  "call.soundBlocked": "Seu navegador está bloqueando o som da chamada.",
  "call.soundOn": "Ativar som",
- "call.noLink": "Não foi possível conectar a {name}. Uma das redes está bloqueando a chamada."
+ "call.noLink": "Não foi possível conectar a {name}. Uma das redes está bloqueando a chamada.",
+ "call.sttPhone": "No celular, as legendas de voz ficam desligadas para que todos ouçam você bem. Ative no botão Legendas se precisar.",
+ "call.sttPhoneOn": "Legendas ativadas. No celular, os outros podem não ouvir você."
 }

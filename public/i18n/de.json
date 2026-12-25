@@ -805,5 +805,7 @@
  "qz.fail": "Senden fehlgeschlagen. Bitte erneut versuchen.",
  "call.soundBlocked": "Ihr Browser blockiert den Ton des Anrufs.",
  "call.soundOn": "Ton einschalten",
- "call.noLink": "Keine Verbindung zu {name}. Eines der Netzwerke blockiert den Anruf."
+ "call.noLink": "Keine Verbindung zu {name}. Eines der Netzwerke blockiert den Anruf.",
+ "call.sttPhone": "Auf dem Handy sind Sprachuntertitel aus, damit alle Sie gut hören. Bei Bedarf mit der Untertitel-Taste einschalten.",
+ "call.sttPhoneOn": "Untertitel an. Auf dem Handy hören andere Sie möglicherweise nicht."
 }
