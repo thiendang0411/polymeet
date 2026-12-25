@@ -20,6 +20,7 @@ const multer = require('multer');
 const { Server } = require('socket.io');
 const { translate, translateDict, translateList, detectLang, providers, reloadKeys, LANG_NAMES } = require('./translator');
 const tts = require('./tts');
+const stt = require('./stt');
 const minutes = require('./minutes');
 const db = require('./db');
 const makeCards = require('./cards');
@@ -357,7 +358,7 @@ async function sfuApi(pathPart, method, body) {
 }
 const sdpOk = (d) => d && (d.type === 'offer' || d.type === 'answer') && typeof d.sdp === 'string' && d.sdp.length < 200000 ? { type: d.type, sdp: d.sdp } : null;
 // Mật khẩu TURN chỉ cấp cho người đã vào phòng (qua kết nối của phòng), để người ngoài không dùng ké dung lượng
-app.get('/api/config', (req, res) => res.json({ geo: geo.guess(req.headers, clientIp(req.headers, req.socket.remoteAddress), LANG_NAMES), languages: LANG_NAMES, maxFileMb: MAX_FILE_MB, translate: providers, tts: tts.provider, minutes: minutes.available(), mail: !!minutes.mailProvider(), zalo: zalo.available('invite') }));
+app.get('/api/config', (req, res) => res.json({ geo: geo.guess(req.headers, clientIp(req.headers, req.socket.remoteAddress), LANG_NAMES), languages: LANG_NAMES, maxFileMb: MAX_FILE_MB, translate: providers, tts: tts.provider, stt: stt.provider(), minutes: minutes.available(), mail: !!minutes.mailProvider(), zalo: zalo.available('invite') }));
 const cleanInfo = (b) => ({ company: clip(b?.company, 80).trim(), organizer: clip(b?.organizer, 60).trim(), desc: clip(b?.desc, 600).trim() });
 app.post('/api/rooms', (req, res) => {
   // chỉ tạo cuộc họp từ trang gốc, không tạo từ bên trong một link họp
@@ -2275,7 +2276,7 @@ io.on('connection', (socket) => {
   });
 
   // ---------- Phụ đề: câu dở -> dịch nhanh; câu hoàn chỉnh -> dịch chất lượng có streaming ----------
-  socket.on('caption', ({ seg, text, final, v } = {}) => {
+  const onCaption = ({ seg, text, final, v } = {}) => {
     if (!me || !me.inCall) return;
     text = clip(text, 1000).trim();
     if (!text) return;
@@ -2294,6 +2295,22 @@ io.on('connection', (socket) => {
         .then((tr) => io.to(roomId).emit('caption-translation', { ...payload, lang: to, text: tr, done: true }))
         .catch(() => io.to(roomId).emit('caption-translation', { ...payload, lang: to, text: null, error: true, done: true }));
     }
+  };
+  socket.on('caption', onCaption);
+  // Nghe giọng ở máy chủ: trình duyệt gửi từng câu (đoạn tiếng), máy chủ đổi thành chữ rồi đi tiếp như phụ đề thường.
+  // Nhiều câu nghe song song nhưng phát ra theo đúng thứ tự đã nói.
+  let sttChain = Promise.resolve(), sttLast = '', sttBusy = 0;
+  socket.on('stt-audio', (q = {}) => {
+    if (!me || !me.inCall || !stt.provider()) return;
+    const buf = Buffer.isBuffer(q.buf) ? q.buf : q.buf instanceof ArrayBuffer ? Buffer.from(q.buf) : null;
+    if (!buf || buf.length < 1500 || buf.length > 900000 || sttBusy >= 5) return;
+    sttBusy++;
+    const seg = clip(q.seg, 40), job = stt.transcribe(buf, { mime: clip(q.mime, 60), lang: me.lang, prompt: sttLast })
+      .catch((e) => { console.log(`Nghe giọng lỗi: ${e.message}`); return ''; });
+    sttChain = sttChain.then(() => job).then((text) => {
+      sttBusy--;
+      if (text && me?.inCall) { sttLast = text; onCaption({ seg, text, final: true, v: 1 }); }
+    });
   });
   // Mỗi ngôn ngữ đích: 1 yêu cầu đang chạy + chỉ giữ bản mới nhất đang chờ -> không dồn ứ, luôn bám sát lời nói
   function interim(to, payload, text, ctx) {

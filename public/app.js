@@ -1981,10 +1981,11 @@
       S.micTrack = st.getAudioTracks()[0]; S.micOn = !S.micLocked;
       S.micTrack.enabled = S.micOn;
     } catch { S.micTrack = null; S.micOn = false; toast(t('err.noMicCall'), { ms: 4500 }); }
-    if (!SR) toast(t('err.noStt'), { ms: 6000 });
+    if (!SR && !srvStt()) toast(t('err.noStt'), { ms: 6000 });
     // Điện thoại (Android, iPhone): bộ chuyển giọng nói thành chữ của trình duyệt giành micro với cuộc gọi,
     // người khác sẽ không nghe được tiếng mình. Nên mặc định tắt phụ đề trên điện thoại.
-    if (SR && noHover()) { S.sttOn = false; toast(t('call.sttPhone'), { ms: 9000 }); }
+    // (nghe ở máy chủ thì không giành micro: điện thoại vẫn bật phụ đề được)
+    if (SR && noHover() && !srvStt()) { S.sttOn = false; toast(t('call.sttPhone'), { ms: 9000 }); }
     S.inCall = true; document.body.classList.add('calling'); setTimeout(() => dispatchEvent(new Event('resize')), 60);
     const app = $('#app');
     app.classList.add('in-call'); app.classList.add('no-panel');
@@ -1994,7 +1995,7 @@
     $('#grid').innerHTML = '';
     addTile(S.me.id, true);
     await iceJob;
-    socket.emit('update-me', { inCall: true, mic: S.micOn, stt: !!SR && S.sttOn });
+    socket.emit('update-me', { inCall: true, mic: S.micOn, stt: (!!SR || srvStt()) && S.sttOn });
     S.callReady = true;
     if (SFU.on) { for (const u of S.users.values()) if (u.inCall && u.id !== S.me.id) addTile(u.id); sfuStart(); }
     else for (const u of S.users.values()) if (u.inCall && u.id !== S.me.id) linkTo(u.id);
@@ -2558,10 +2559,10 @@
   addEventListener('keyup', (e) => { if (e.code === 'Space') pttOff(); }); addEventListener('blur', pttOff);
   $('#cHand').onclick = () => { S.handOn = !S.handOn; socket.emit('update-me', { hand: S.handOn }); refreshControls(); };
   $('#cStt').onclick = () => {
-    if (!SR) return toast(t('err.noStt'));
+    if (!SR && !srvStt()) return toast(t('err.noStt'));
     S.sttOn = !S.sttOn; S.sttOn ? startStt() : stopStt(); refreshControls();
     socket.emit('update-me', { stt: S.sttOn });
-    toast(S.sttOn && noHover() ? t('call.sttPhoneOn') : t(S.sttOn ? 'toast.sttOn' : 'toast.sttOff'), { ms: S.sttOn && noHover() ? 9000 : undefined });
+    toast(S.sttOn && noHover() && !srvStt() ? t('call.sttPhoneOn') : t(S.sttOn ? 'toast.sttOn' : 'toast.sttOff'), { ms: S.sttOn && noHover() && !srvStt() ? 9000 : undefined });
   };
   $('#cTts').onclick = () => { S.prefs.tts = !S.prefs.tts; savePrefs(); applyPrefs(); toast(t(S.prefs.tts ? 'toast.ttsOn' : 'toast.ttsOff')); };
 
@@ -2581,6 +2582,7 @@
   const newSeg = () => `${Date.now().toString(36)}${(segN++).toString(36)}`;
   let curSeg = newSeg();
   function startStt() {
+    if (srvStt()) return srvStart();
     if (!SR || !S.sttOn || !S.micOn || !S.micTrack || !S.inCall) return;
     recWanted = true;
     if (rec) return;
@@ -2607,7 +2609,68 @@
     const send = () => { lastInterim = Date.now(); socket.emit('caption', { seg: curSeg, text, final: false, v: ++ver }); };
     if (gap > 250) send(); else interimTimer = setTimeout(send, 250 - gap);
   }
-  function stopStt() { recWanted = false; clearTimeout(interimTimer); try { rec?.abort(); } catch { /* */ } rec = null; }
+  function stopStt() { srvStop(); recWanted = false; clearTimeout(interimTimer); try { rec?.abort(); } catch { /* */ } rec = null; }
+
+  // ---- Nghe giọng ở máy chủ (ElevenLabs/OpenAI) ----
+  // Trình duyệt chỉ đo lúc nào đang nói, cắt tiếng thành từng câu (ngừng ~0,7 giây) và gửi lên máy chủ.
+  // Chính xác hơn bộ nghe của trình duyệt, chạy trên mọi trình duyệt và điện thoại, không giành micro với cuộc gọi.
+  // Không gửi những lúc im lặng (đỡ tốn phí).
+  const srvStt = () => !!S.cfg?.stt && !!window.MediaRecorder && !localStorage.getItem('pm_browser_stt');
+  const srv = { on: false, rec: null, track: null, an: null, src: null, buf: null, timer: null, floor: 0.008, last: 0, heard: false, speechMs: 0, silenceMs: 0, segMs: 0 };
+  const srvMime = () => ['audio/webm;codecs=opus', 'audio/ogg;codecs=opus', 'audio/mp4'].find((m) => MediaRecorder.isTypeSupported?.(m)) || '';
+  function srvStart() {
+    if (srv.on || !S.sttOn || !S.micOn || !S.micTrack || !S.inCall) return;
+    try {
+      audioCtx ||= new AudioContext(); audioCtx.resume?.();
+      srv.src = audioCtx.createMediaStreamSource(new MediaStream([S.micTrack]));
+      srv.an = audioCtx.createAnalyser(); srv.an.fftSize = 1024; srv.src.connect(srv.an);
+      srv.buf = new Float32Array(srv.an.fftSize);
+    } catch { return; }
+    Object.assign(srv, { on: true, track: S.micTrack, last: Date.now() });
+    srvArm();
+    srv.timer = setInterval(srvTick, 50);
+  }
+  function srvArm() {
+    let rec;
+    try { rec = new MediaRecorder(new MediaStream([srv.track]), { mimeType: srvMime() || undefined, audioBitsPerSecond: 32000 }); } catch { return void srvStop(); }
+    rec.chunks = []; rec.ondataavailable = (e) => e.data?.size && rec.chunks.push(e.data);
+    try { rec.start(); } catch { return void srvStop(); }
+    Object.assign(srv, { rec, heard: false, speechMs: 0, silenceMs: 0, segMs: 0 });
+  }
+  /** Kết thúc đoạn đang ghi; send = gửi đi nghe (nếu thật sự có tiếng nói) */
+  function srvCut(send) {
+    const rec = srv.rec, seg = curSeg, ms = srv.speechMs;
+    if (!rec) return;
+    srv.rec = null;
+    if (send) curSeg = newSeg();
+    rec.onstop = () => {
+      if (!send || ms < 300 || !rec.chunks.length) return;
+      const blob = new Blob(rec.chunks, { type: rec.mimeType || srvMime() || 'audio/webm' });
+      blob.arrayBuffer().then((buf) => socket.emit('stt-audio', { seg, mime: blob.type, buf, ms }));
+    };
+    try { rec.stop(); } catch { /* */ }
+    if (srv.on) srvArm();
+  }
+  function srvTick() {
+    if (!srv.on) return;
+    if (srv.track !== S.micTrack || !S.micOn || !S.inCall) { srvStop(); return void startStt(); }
+    const now = Date.now(), dt = Math.min(1000, now - srv.last); srv.last = now;
+    srv.an.getFloatTimeDomainData(srv.buf);
+    let sum = 0; for (const v of srv.buf) sum += v * v;
+    const rms = Math.sqrt(sum / srv.buf.length), loud = rms > Math.max(0.012, srv.floor * 2.5);
+    if (!loud) srv.floor = srv.floor * 0.97 + rms * 0.03; // độ ồn nền của phòng
+    srv.segMs += dt;
+    if (loud) { srv.speechMs += dt; srv.silenceMs = 0; srv.heard = true; } else srv.silenceMs += dt;
+    if (!srv.heard) { if (srv.segMs > 2500) srvCut(false); return; } // chưa nói gì: bỏ đoạn im lặng, ghi lại
+    if (srv.silenceMs > 700 || (srv.segMs > 12000 && srv.silenceMs > 250) || srv.segMs > 20000) srvCut(true);
+  }
+  function srvStop() {
+    if (!srv.on) return;
+    srv.on = false; clearInterval(srv.timer);
+    srvCut(srv.heard);
+    try { srv.src?.disconnect(); } catch { /* */ }
+    Object.assign(srv, { src: null, an: null, track: null });
+  }
   function restartStt() { stopStt(); setTimeout(startStt, 300); }
 
   // ================= captions =================
