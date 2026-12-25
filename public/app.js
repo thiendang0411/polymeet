@@ -661,7 +661,10 @@
       S.micLocked = !!u.micLocked; refreshControls();
       if (roleChanged) { applyMe(); renderLobby(); toast(t(isMod(u) ? 'note.madeCohost' : 'note.removedCohost')); }
     }
-    if (S.inCall && u.id !== S.me.id) { if (u.inCall) addTile(u.id); else removeTile(u.id); }
+    if (S.inCall && u.id !== S.me.id) {
+      if (!u.inCall) removeTile(u.id);
+      else { addTile(u.id); if (S.callReady && iLead(u.id) && !S.peers.has(u.id)) createPeer(u.id, true); }
+    }
     if (old && !old.inCall && u.inCall && u.id !== S.me.id && !S.inCall) toast(t('call.someoneJoined', { name: u.name }), { actions: [[t('call.join'), joinCall, 'accent']] });
     if (old && !old.hand && u.hand && u.id !== S.me.id) toast(t('call.handRaised', { name: u.name }));
     updateTile(u.id); renderPeople(); renderCallCard(); updateStage(); applyVolumes();
@@ -1964,7 +1967,7 @@
     v.play?.()?.catch((e) => {
       if (e?.name !== 'NotAllowedError' || soundAsk) return;
       soundAsk = true;
-      toast(t('call.soundBlocked'), { ms: 60000, actions: [[t('call.soundOn'), () => { soundAsk = false; $$('#grid video').forEach((x) => x.play?.().catch(() => {})); unlockAudio(); }, 'accent']] });
+      toast(t('call.soundBlocked'), { ms: 60000, actions: [[t('call.soundOn'), () => { soundAsk = false; $$('#grid video, #rtcAudio audio').forEach((x) => x.play?.().catch(() => {})); unlockAudio(); }, 'accent']] });
     });
   }
 
@@ -1990,7 +1993,8 @@
     addTile(S.me.id, true);
     await iceJob;
     socket.emit('update-me', { inCall: true, mic: S.micOn, stt: !!SR && S.sttOn });
-    for (const u of S.users.values()) if (u.inCall && u.id !== S.me.id) { addTile(u.id); createPeer(u.id, true); }
+    S.callReady = true;
+    for (const u of S.users.values()) if (u.inCall && u.id !== S.me.id) linkTo(u.id);
     unlockAudio();
     refreshControls(); renderCallCard(); startStt(); updateStage(); renderRoom();
   }
@@ -1998,7 +2002,8 @@
     stopStt(); stopSpeech(); screenPen?.detach();
     for (const id of [...S.peers.keys()]) closePeer(id);
     [S.micTrack, S.screenTrack].forEach((tr) => tr?.stop()); camStop();
-    Object.assign(S, { micTrack: null, camTrack: null, screenTrack: null, micOn: false, camOn: false, screenOn: false, handOn: false, inCall: false, spotlight: null });
+    Object.assign(S, { micTrack: null, camTrack: null, screenTrack: null, micOn: false, camOn: false, screenOn: false, handOn: false, inCall: false, callReady: false, spotlight: null });
+    linkSince.clear(); linkWarned.clear(); asked.clear();
     meters.clear();
     $('#grid').innerHTML = ''; $('#subtitles').innerHTML = '';
     $('#app').classList.remove('in-call', 'chat-off', 'chat-open'); document.body.classList.remove('calling'); dispatchEvent(new Event('resize'));
@@ -2026,7 +2031,7 @@
     if (byId(`tile-${id}`)) return;
     const u = S.users.get(id); if (!u) return;
     const video = h('video', { autoplay: '', playsinline: '' });
-    if (isMe) video.muted = true;
+    video.muted = true; // tiếng người khác phát qua thẻ audio riêng (#rtcAudio)
     const tile = h('div', { class: `tile${isMe ? ' me' : ''}`, id: `tile-${id}` },
       video, h('div', { class: 'avatar' }, avatar(u, 'lg')),
       h('div', { class: 'label', 'data-hu': isMe ? null : id }, h('span', { class: 'mic' }), h('span', { class: 'nm' }), h('span', { class: 'flag' })),
@@ -2087,8 +2092,8 @@
   }
   // Âm lượng: khi bật giọng đọc dịch, giọng gốc người nói ngôn ngữ khác được hạ xuống; người bị tắt tiếng (với riêng mình) = 0
   function applyVolumes() {
-    for (const [id] of S.peers) {
-      const v = $(`#tile-${CSS.escape(id)} video`); const u = S.users.get(id);
+    for (const [id, peer] of S.peers) {
+      const v = peer.audio; const u = S.users.get(id);
       if (!v || !u) continue;
       v.muted = S.localMuted.has(u.uid);
       v.volume = S.prefs.tts && u.lang !== S.lang && u.stt !== false ? S.prefs.origVol / 100 : 1;
@@ -2116,52 +2121,104 @@
   }, 150);
 
   // WebRTC mesh
+  // Mỗi cặp người có đúng MỘT bên chủ động mời (bên có mã nhỏ hơn). Trước đây ai vào sau thì mời,
+  // nên khi nhiều người bấm vào gần như cùng lúc, có cặp không ai mời ai -> hai người đó không nghe nhau.
+  // Thêm một vòng kiểm tra mỗi 3 giây: cặp nào chưa nối được hoặc bị rớt thì tự nối lại.
+  const iLead = (id) => !!S.me && S.me.id < id;
+  const linkSince = new Map(); // id -> lúc bắt đầu chưa nối được (để báo người dùng nếu quá lâu)
+  const linkWarned = new Set();
+  const asked = new Map();
+  function rtcAudioBox() {
+    let box = byId('rtcAudio');
+    if (!box) { box = h('div', { id: 'rtcAudio', 'aria-hidden': 'true' }); box.style.cssText = 'position:fixed;width:0;height:0;overflow:hidden'; document.body.append(box); }
+    return box;
+  }
   function createPeer(id, initiator) {
+    closePeer(id);
     const pc = new RTCPeerConnection(ICE);
-    const peer = { pc, stream: new MediaStream(), pending: [], aSender: null, vSender: null };
+    // Tiếng phát qua thẻ audio riêng, luôn nằm trong trang: ô hình bị ẩn, bị dựng lại hay đổi bố cục cũng không làm mất tiếng
+    const audio = h('audio', { autoplay: '', playsinline: '' });
+    rtcAudioBox().append(audio);
+    const peer = { pc, stream: new MediaStream(), audio, pending: [], aSender: null, vSender: null, born: Date.now(), since: Date.now() };
     S.peers.set(id, peer);
     if (initiator) {
       peer.aSender = pc.addTransceiver('audio', { direction: 'sendrecv' }).sender;
       peer.vSender = pc.addTransceiver('video', { direction: 'sendrecv' }).sender;
       applyLocalTracks(peer);
     }
-    pc.onicecandidate = (e) => e.candidate && socket.emit('signal', { to: id, data: { candidate: e.candidate } });
+    pc.onicecandidate = (e) => e.candidate && S.peers.get(id) === peer && socket.emit('signal', { to: id, data: { candidate: e.candidate } });
     pc.ontrack = (e) => {
+      if (S.peers.get(id) !== peer) return;
       peer.stream.addTrack(e.track);
+      if (e.track.kind === 'audio') { audio.srcObject = new MediaStream([e.track]); playTile(audio); watchLevel(id); }
       const v = $(`#tile-${CSS.escape(id)} video`);
       if (v && v.srcObject !== peer.stream) v.srcObject = peer.stream;
       if (v) playTile(v);
-      if (e.track.kind === 'audio') watchLevel(id);
       applyVolumes();
     };
     pc.onconnectionstatechange = () => {
-      if (pc.connectionState !== 'failed') return;
-      if (!peer.retried) { peer.retried = true; return pc.restartIce?.(); }
-      const u = S.users.get(id); // thử lại vẫn hỏng: báo rõ thay vì để ô hình đứng im
-      if (u && !peer.told) { peer.told = true; toast(t('call.noLink', { name: u.name }), { ms: 12000 }); }
+      peer.since = Date.now();
+      if (pc.connectionState === 'connected') { linkSince.delete(id); linkWarned.delete(id); playTile(audio); }
     };
     if (initiator) (async () => {
-      await pc.setLocalDescription(await pc.createOffer());
-      socket.emit('signal', { to: id, data: { sdp: pc.localDescription } });
+      try {
+        await pc.setLocalDescription(await pc.createOffer());
+        if (S.peers.get(id) === peer) socket.emit('signal', { to: id, data: { sdp: pc.localDescription } });
+      } catch (err) { console.warn('offer', err); }
     })();
     return peer;
   }
+  async function flushCandidates(peer) {
+    for (const c of peer.pending.splice(0)) { try { await peer.pc.addIceCandidate(c); } catch { /* ứng viên của kết nối cũ */ } }
+  }
+  /** Nối (lại) với một người: bên dẫn thì mời ngay, bên kia thì nhắn để bên dẫn mời */
+  function linkTo(id) {
+    if (!S.callReady || id === S.me?.id) return;
+    addTile(id);
+    if (iLead(id)) createPeer(id, true);
+    else { asked.set(id, Date.now()); socket.emit('signal', { to: id, data: { ring: true } }); }
+  }
+  setInterval(() => {
+    if (!S.inCall || !S.callReady) return;
+    const now = Date.now();
+    for (const u of S.users.values()) {
+      if (!u.inCall || u.id === S.me.id) continue;
+      const p = S.peers.get(u.id), st = p?.pc.connectionState;
+      if (st === 'connected') continue;
+      if (!linkSince.has(u.id)) linkSince.set(u.id, now);
+      const bad = !p || st === 'failed' || st === 'closed' || (st === 'disconnected' && now - p.since > 6000) || now - p.born > 18000;
+      if (bad && (!p || now - p.born > 5000)) {
+        if (iLead(u.id)) createPeer(u.id, true);
+        else if (now - (asked.get(u.id) || 0) > 9000) { asked.set(u.id, now); socket.emit('signal', { to: u.id, data: { ring: true } }); }
+      }
+      if (now - linkSince.get(u.id) > 40000 && !linkWarned.has(u.id)) { linkWarned.add(u.id); toast(t('call.noLink', { name: u.name }), { ms: 12000 }); }
+    }
+  }, 3000);
   function applyLocalTracks(peer) {
-    peer.aSender?.replaceTrack(S.micTrack || null);
-    peer.vSender?.replaceTrack(S.screenTrack || (S.camOn ? S.camTrack : null) || null);
+    peer.aSender?.replaceTrack(S.micTrack || null).catch?.(() => {});
+    peer.vSender?.replaceTrack(S.screenTrack || (S.camOn ? S.camTrack : null) || null).catch?.(() => {});
     if (peer.vSender && S.screenTrack) {
       const p = peer.vSender.getParameters(); p.encodings ||= [{}];
       if (p.encodings[0]) { p.encodings[0].maxBitrate = 2_500_000; peer.vSender.setParameters(p).catch(() => {}); }
     }
   }
-  function closePeer(id) { const p = S.peers.get(id); if (!p) return; p.pc.close(); S.peers.delete(id); meters.delete(id); }
+  function closePeer(id) {
+    const p = S.peers.get(id); if (!p) return;
+    S.peers.delete(id); meters.delete(id);
+    try { p.pc.close(); } catch { /* */ }
+    p.audio.srcObject = null; p.audio.remove();
+  }
   socket.on('signal', async ({ from, data }) => {
-    if (!S.inCall) return;
+    if (!S.inCall || !S.callReady || !data) return;
     let peer = S.peers.get(from);
     try {
-      if (data.sdp?.type === 'offer') {
-        if (peer && peer.pc.signalingState === 'have-local-offer' && S.me.id > from) return;
-        if (peer) closePeer(from);
+      if (data.ring) {
+        // bên kia chưa nối được với mình: mình là bên dẫn thì mời lại (trừ khi vừa mời xong)
+        const st = peer?.pc.connectionState;
+        if (st === 'connected' || (peer && Date.now() - peer.born < 5000)) return;
+        addTile(from); createPeer(from, true);
+      } else if (data.sdp?.type === 'offer') {
+        if (peer && peer.pc.signalingState === 'have-local-offer' && iLead(from)) return; // hai bên cùng mời: bên dẫn giữ lời mời của mình
         addTile(from);
         peer = createPeer(from, false);
         await peer.pc.setRemoteDescription(data.sdp);
@@ -2171,13 +2228,14 @@
         }
         applyLocalTracks(peer);
         await peer.pc.setLocalDescription(await peer.pc.createAnswer());
-        socket.emit('signal', { to: from, data: { sdp: peer.pc.localDescription } });
-        for (const c of peer.pending.splice(0)) await peer.pc.addIceCandidate(c);
+        if (S.peers.get(from) === peer) socket.emit('signal', { to: from, data: { sdp: peer.pc.localDescription } });
+        await flushCandidates(peer);
       } else if (data.sdp && peer) {
+        if (peer.pc.signalingState !== 'have-local-offer') return; // câu trả lời cũ, cho kết nối đã thay
         await peer.pc.setRemoteDescription(data.sdp);
-        for (const c of peer.pending.splice(0)) await peer.pc.addIceCandidate(c);
+        await flushCandidates(peer);
       } else if (data.candidate && peer) {
-        if (peer.pc.remoteDescription) await peer.pc.addIceCandidate(data.candidate); else peer.pending.push(data.candidate);
+        if (peer.pc.remoteDescription) await peer.pc.addIceCandidate(data.candidate).catch(() => {}); else peer.pending.push(data.candidate);
       }
     } catch (err) { console.warn('signal', err); }
   });
