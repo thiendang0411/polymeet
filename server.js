@@ -342,6 +342,20 @@ async function iceServers() {
   iceCache = { at: list.length > 1 ? Date.now() : Date.now() - 5.5 * 3600e3, key, list }; // lỗi thì 30 phút sau thử lại
   return list;
 }
+// ---------- Máy chủ trung gian Cloudflare Realtime (SFU) ----------
+// Mỗi người gửi một luồng tiếng + hình lên Cloudflare, Cloudflare phát lại cho từng người trong phòng.
+// Khóa ứng dụng chỉ nằm ở máy chủ: trình duyệt nhờ máy chủ gọi Cloudflare qua kết nối của phòng.
+const sfuOn = () => !!(process.env.CF_SFU_APP_ID && process.env.CF_SFU_APP_TOKEN);
+async function sfuApi(pathPart, method, body) {
+  const r = await fetch(`https://rtc.live.cloudflare.com/v1/apps/${encodeURIComponent(process.env.CF_SFU_APP_ID)}/${pathPart}`, {
+    method, headers: { Authorization: `Bearer ${process.env.CF_SFU_APP_TOKEN}`, 'Content-Type': 'application/json' },
+    body: body ? JSON.stringify(body) : undefined, signal: AbortSignal.timeout(12000),
+  });
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok || j.errorCode) throw new Error(`${r.status} ${j.errorCode || ''} ${j.errorDescription || ''}`.trim().slice(0, 160));
+  return j;
+}
+const sdpOk = (d) => d && (d.type === 'offer' || d.type === 'answer') && typeof d.sdp === 'string' && d.sdp.length < 200000 ? { type: d.type, sdp: d.sdp } : null;
 // Mật khẩu TURN chỉ cấp cho người đã vào phòng (qua kết nối của phòng), để người ngoài không dùng ké dung lượng
 app.get('/api/config', (req, res) => res.json({ geo: geo.guess(req.headers, clientIp(req.headers, req.socket.remoteAddress), LANG_NAMES), languages: LANG_NAMES, maxFileMb: MAX_FILE_MB, translate: providers, tts: tts.provider, minutes: minutes.available(), mail: !!minutes.mailProvider(), zalo: zalo.available('invite') }));
 const cleanInfo = (b) => ({ company: clip(b?.company, 80).trim(), organizer: clip(b?.organizer, 60).trim(), desc: clip(b?.desc, 600).trim() });
@@ -422,7 +436,7 @@ async function prewarmI18n() {
 // ================= Quản trị (/admin) =================
 const KEY_NAMES = ['GOOGLE_TRANSLATE_API_KEY', 'ANTHROPIC_API_KEY', 'ELEVENLABS_API_KEY', 'OPENAI_API_KEY', 'DEEPL_API_KEY', 'GMAIL_SCRIPT_URL', 'BREVO_API_KEY', 'RESEND_API_KEY', 'MAIL_FROM', 'ADMIN_EMAIL',
   'ZALO_ACCESS_TOKEN', 'ZALO_REFRESH_TOKEN', 'ZALO_APP_ID', 'ZALO_APP_SECRET', 'ZALO_TEMPLATE_INVITE', 'ZALO_TEMPLATE_REMIND', 'ZALO_TEMPLATE_TASK',
-  'CF_TURN_KEY_ID', 'CF_TURN_API_TOKEN', 'TURN_URLS', 'TURN_USERNAME', 'TURN_CREDENTIAL'];
+  'CF_TURN_KEY_ID', 'CF_TURN_API_TOKEN', 'TURN_URLS', 'TURN_USERNAME', 'TURN_CREDENTIAL', 'CF_SFU_APP_ID', 'CF_SFU_APP_TOKEN'];
 const LOCAL_HOSTS = new Set([`localhost:${PORT}`, `127.0.0.1:${PORT}`, `[::1]:${PORT}`]);
 
 // ---- Cài đặt quản trị (lưu bền vững qua db) ----
@@ -1713,7 +1727,7 @@ io.on('connection', (socket) => {
       if (me.screen !== want) R.sd = null; // bắt đầu hoặc dừng chia sẻ: xóa nét vẽ cũ
       me.screen = want;
     }
-    if (!me.inCall) Object.assign(me, { mic: false, cam: false, screen: false, hand: false });
+    if (!me.inCall) { Object.assign(me, { mic: false, cam: false, screen: false, hand: false, sfu: 0 }); R.sfu?.delete(socket.id); }
     io.to(roomId).emit('user-updated', strip(me));
   });
 
@@ -1755,7 +1769,52 @@ io.on('connection', (socket) => {
   socket.on('ice', async (ack) => {
     if (typeof ack !== 'function') return;
     if (!me) return ack({ iceServers: [STUN] });
-    ack({ iceServers: await iceServers() });
+    ack({ iceServers: await iceServers(), sfu: sfuOn() });
+  });
+  // Cầu nối tới Cloudflare SFU: tạo phiên, gửi luồng của mình, nhận luồng của người khác, đàm phán lại, đóng luồng
+  socket.on('sfu', async (q = {}, ack) => {
+    if (typeof ack !== 'function') return;
+    if (!me || !sfuOn()) return ack({ error: 'off' });
+    const R = rt(roomId); R.sfu ||= new Map();
+    const mine = R.sfu.get(socket.id);
+    try {
+      if (q.a === 'new') {
+        const j = await sfuApi('sessions/new', 'POST');
+        R.sfu.set(socket.id, { sid: j.sessionId, tracks: [], ver: 0 });
+        return ack({ ok: true });
+      }
+      if (!mine) return ack({ error: 'nosession' });
+      const sid = encodeURIComponent(mine.sid);
+      if (q.a === 'push') {
+        const sdp = sdpOk(q.sdp), tracks = (Array.isArray(q.tracks) ? q.tracks : []).slice(0, 4)
+          .filter((t) => /^[a-z]{1,8}$/.test(t?.trackName) && /^[\w-]{1,8}$/.test(String(t?.mid)))
+          .map((t) => ({ location: 'local', mid: String(t.mid), trackName: t.trackName }));
+        if (!sdp || !tracks.length) return ack({ error: 'bad' });
+        const j = await sfuApi(`sessions/${sid}/tracks/new`, 'POST', { sessionDescription: sdp, tracks });
+        mine.tracks = tracks.map((t) => t.trackName); mine.ver = Date.now();
+        if (me.inCall) { me.sfu = mine.ver; io.to(roomId).emit('user-updated', strip(me)); }
+        return ack({ sdp: j.sessionDescription });
+      }
+      if (q.a === 'pull') {
+        const src = R.sfu.get(String(q.from)), who = R.users.get(String(q.from));
+        if (!src || !who?.inCall || !src.tracks.length) return ack({ error: 'nosource' });
+        const j = await sfuApi(`sessions/${sid}/tracks/new`, 'POST', { tracks: src.tracks.map((n) => ({ location: 'remote', sessionId: src.sid, trackName: n })) });
+        return ack({ sdp: j.sessionDescription, renego: !!j.requiresImmediateRenegotiation, ver: src.ver,
+          tracks: (j.tracks || []).map((t) => ({ mid: t.mid, trackName: t.trackName, error: t.errorCode || null })) });
+      }
+      if (q.a === 'renego') {
+        const sdp = sdpOk(q.sdp); if (!sdp) return ack({ error: 'bad' });
+        await sfuApi(`sessions/${sid}/renegotiate`, 'PUT', { sessionDescription: sdp });
+        return ack({ ok: true });
+      }
+      if (q.a === 'close') {
+        const sdp = sdpOk(q.sdp), mids = (Array.isArray(q.mids) ? q.mids : []).slice(0, 40).map(String).filter((m) => /^[\w-]{1,8}$/.test(m));
+        if (!sdp || !mids.length) return ack({ error: 'bad' });
+        const j = await sfuApi(`sessions/${sid}/tracks/close`, 'PUT', { tracks: mids.map((mid) => ({ mid })), sessionDescription: sdp, force: false });
+        return ack({ sdp: j.sessionDescription || null });
+      }
+      ack({ error: 'bad' });
+    } catch (e) { console.log(`Cloudflare SFU lỗi (${q.a}): ${e.message}`); ack({ error: 'cf' }); }
   });
   socket.on('signal', ({ to, data } = {}) => {
     if (!me || !to || !rt(roomId).users.has(to)) return;
@@ -2371,6 +2430,7 @@ io.on('connection', (socket) => {
     if (d) { d.sockets.delete(socket.id); if (!d.sockets.size) devices.delete(socket.data.did); }
     if (!me) return;
     const R = rt(roomId);
+    R.sfu?.delete(socket.id);
     const mine = R.users.get(socket.id) === me;
     for (const msgId of annOpen) io.to(annRoom(msgId)).emit('ann-viewers', { msgId, viewers: viewers(msgId) });
     if (me.token && room.admitted[me.token] && ![...R.users.values()].some((u) => u.token === me.token)) {
@@ -2379,7 +2439,7 @@ io.on('connection', (socket) => {
     if (!mine) return; // đã có kết nối mới thay thế, hoặc phòng đã đóng
     // bị mời ra / cuộc họp đã kết thúc / bấm Rời phòng -> rời hẳn; còn lại là tạm mất kết nối -> giữ chỗ
     if (!leftOnPurpose && reason !== 'server namespace disconnect' && room.meeting && rooms.get(roomId) === room) {
-      Object.assign(me, { away: true, awaySince: Date.now(), visible: false, inCall: false, mic: false, cam: false, screen: false, hand: false });
+      Object.assign(me, { away: true, awaySince: Date.now(), visible: false, inCall: false, mic: false, cam: false, screen: false, hand: false, sfu: 0 });
       io.to(roomId).emit('user-updated', strip(me));
       armAway(room, me); touchRoom(room);
       return;

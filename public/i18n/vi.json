@@ -807,5 +807,6 @@
  "call.soundOn": "Bật âm thanh",
  "call.noLink": "Không kết nối được với {name}. Mạng của một trong hai bên đang chặn cuộc gọi.",
  "call.sttPhone": "Trên điện thoại, phụ đề giọng nói được tắt để mọi người nghe rõ tiếng bạn. Bật lại ở nút Phụ đề nếu cần.",
- "call.sttPhoneOn": "Đã bật phụ đề. Trên điện thoại, người khác có thể không nghe được tiếng bạn."
+ "call.sttPhoneOn": "Đã bật phụ đề. Trên điện thoại, người khác có thể không nghe được tiếng bạn.",
+ "call.sfuSlow": "Đang nối cuộc gọi chậm. Kiểm tra mạng, hoặc tải lại trang nếu vẫn không nghe được."
 }

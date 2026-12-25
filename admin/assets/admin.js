@@ -799,6 +799,10 @@ const KEY_GROUPS = [
     ['TURN_USERNAME', 'Máy chủ TURN riêng: tên đăng nhập', '', ''],
     ['TURN_CREDENTIAL', 'Máy chủ TURN riêng: mật khẩu', '', ''],
   ]],
+  ['Họp đông người 5-30 người (máy chủ trung gian SFU)', [
+    ['CF_SFU_APP_ID', 'Cloudflare Realtime: App ID', 'Có khóa này thì mỗi người chỉ gửi một luồng tiếng và hình lên Cloudflare, Cloudflare chia cho cả phòng: họp 8-10 người trên điện thoại, 4G vẫn ổn định. Tạo trong Cloudflare, mục Realtime, Serverless SFU, Create. Dùng chung 1.000 GB miễn phí mỗi tháng với TURN.', 'https://dash.cloudflare.com/?to=/:account/calls'],
+    ['CF_SFU_APP_TOKEN', 'Cloudflare Realtime: App token', 'Đi cùng App ID ở trên, hiện một lần lúc tạo ứng dụng.', ''],
+  ]],
   ['Lưu trữ', [
     ['ADMIN_EMAIL', 'Email lưu trữ', 'Mỗi cuộc họp kết thúc, gửi bản lưu toàn bộ chat và biên bản về địa chỉ này.', ''],
   ]],

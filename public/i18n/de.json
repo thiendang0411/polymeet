@@ -807,5 +807,6 @@
  "call.soundOn": "Ton einschalten",
  "call.noLink": "Keine Verbindung zu {name}. Eines der Netzwerke blockiert den Anruf.",
  "call.sttPhone": "Auf dem Handy sind Sprachuntertitel aus, damit alle Sie gut hören. Bei Bedarf mit der Untertitel-Taste einschalten.",
- "call.sttPhoneOn": "Untertitel an. Auf dem Handy hören andere Sie möglicherweise nicht."
+ "call.sttPhoneOn": "Untertitel an. Auf dem Handy hören andere Sie möglicherweise nicht.",
+ "call.sfuSlow": "Der Anruf verbindet sich langsam. Prüfen Sie Ihr Netzwerk oder laden Sie die Seite neu, wenn Sie weiterhin niemanden hören."
 }

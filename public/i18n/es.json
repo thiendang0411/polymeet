@@ -807,5 +807,6 @@
  "call.soundOn": "Activar sonido",
  "call.noLink": "No se puede conectar con {name}. Una de las redes está bloqueando la llamada.",
  "call.sttPhone": "En el móvil, los subtítulos de voz están desactivados para que todos le oigan bien. Actívelos con el botón Subtítulos si lo necesita.",
- "call.sttPhoneOn": "Subtítulos activados. En el móvil, puede que los demás no le oigan."
+ "call.sttPhoneOn": "Subtítulos activados. En el móvil, puede que los demás no le oigan.",
+ "call.sfuSlow": "La llamada tarda en conectarse. Revisa tu red o recarga la página si sigues sin oír a nadie."
 }

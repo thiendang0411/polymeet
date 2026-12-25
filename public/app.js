@@ -663,6 +663,7 @@
     }
     if (S.inCall && u.id !== S.me.id) {
       if (!u.inCall) removeTile(u.id);
+      else if (SFU.on) { addTile(u.id); sfuSync(u.id); }
       else { addTile(u.id); if (S.callReady && iLead(u.id) && !S.peers.has(u.id)) createPeer(u.id, true); }
     }
     if (old && !old.inCall && u.inCall && u.id !== S.me.id && !S.inCall) toast(t('call.someoneJoined', { name: u.name }), { actions: [[t('call.join'), joinCall, 'accent']] });
@@ -1959,6 +1960,7 @@
   async function loadIce() {
     const j = await new Promise((ok) => { const tm = setTimeout(() => ok(null), 5000); socket.emit('ice', (r) => { clearTimeout(tm); ok(r); }); });
     if (j?.iceServers?.length) ICE = { iceServers: j.iceServers }; // không trả lời kịp thì giữ STUN
+    SFU.on = !!j?.sfu && !localStorage.getItem('pm_mesh');
   }
   // Trình duyệt chặn tự phát tiếng khi người dùng chưa bấm gì: hiện nút để bật
   let soundAsk = false;
@@ -1994,12 +1996,14 @@
     await iceJob;
     socket.emit('update-me', { inCall: true, mic: S.micOn, stt: !!SR && S.sttOn });
     S.callReady = true;
-    for (const u of S.users.values()) if (u.inCall && u.id !== S.me.id) linkTo(u.id);
+    if (SFU.on) { for (const u of S.users.values()) if (u.inCall && u.id !== S.me.id) addTile(u.id); sfuStart(); }
+    else for (const u of S.users.values()) if (u.inCall && u.id !== S.me.id) linkTo(u.id);
     unlockAudio();
     refreshControls(); renderCallCard(); startStt(); updateStage(); renderRoom();
   }
   function teardownCall(notify) {
     stopStt(); stopSpeech(); screenPen?.detach();
+    sfuStop();
     for (const id of [...S.peers.keys()]) closePeer(id);
     [S.micTrack, S.screenTrack].forEach((tr) => tr?.stop()); camStop();
     Object.assign(S, { micTrack: null, camTrack: null, screenTrack: null, micOn: false, camOn: false, screenOn: false, handOn: false, inCall: false, callReady: false, spotlight: null });
@@ -2181,6 +2185,7 @@
   setInterval(() => {
     if (!S.inCall || !S.callReady) return;
     const now = Date.now();
+    if (SFU.on) return sfuWatch(now);
     for (const u of S.users.values()) {
       if (!u.inCall || u.id === S.me.id) continue;
       const p = S.peers.get(u.id), st = p?.pc.connectionState;
@@ -2198,19 +2203,20 @@
   function applyLocalTracks(peer) {
     peer.aSender?.replaceTrack(S.micTrack || null).catch?.(() => {});
     peer.vSender?.replaceTrack(S.screenTrack || (S.camOn ? S.camTrack : null) || null).catch?.(() => {});
-    if (peer.vSender && S.screenTrack) {
+    if (peer.vSender && (S.screenTrack || peer.isSfu)) {
       const p = peer.vSender.getParameters(); p.encodings ||= [{}];
-      if (p.encodings[0]) { p.encodings[0].maxBitrate = 2_500_000; peer.vSender.setParameters(p).catch(() => {}); }
+      if (p.encodings[0]) { p.encodings[0].maxBitrate = S.screenTrack ? 2_500_000 : 900_000; peer.vSender.setParameters(p).catch(() => {}); }
     }
   }
   function closePeer(id) {
     const p = S.peers.get(id); if (!p) return;
     S.peers.delete(id); meters.delete(id);
-    try { p.pc.close(); } catch { /* */ }
+    if (p.sfu) { const mids = p.mids, pc = SFU.pc; if (mids.length && SFU.ready) sfuRun(() => pc === SFU.pc && sfuClose(mids)); }
+    else try { p.pc.close(); } catch { /* */ }
     p.audio.srcObject = null; p.audio.remove();
   }
   socket.on('signal', async ({ from, data }) => {
-    if (!S.inCall || !S.callReady || !data) return;
+    if (!S.inCall || !S.callReady || !data || SFU.on) return;
     let peer = S.peers.get(from);
     try {
       if (data.ring) {
@@ -2241,7 +2247,133 @@
       }
     } catch (err) { console.warn('signal', err); }
   });
-  const forEachPeer = (fn) => S.peers.forEach(fn);
+  const forEachPeer = (fn) => { S.peers.forEach((p) => p.sfu || fn(p)); if (SFU.pub) fn(SFU.pub); };
+
+  // ---------- Cuộc gọi qua máy chủ trung gian Cloudflare (SFU) ----------
+  // Mỗi người gửi MỘT luồng tiếng + hình lên Cloudflare, Cloudflare phát lại cho cả phòng.
+  // Họp 8-10 người: mỗi máy chỉ gửi 1 luồng thay vì 9, nên điện thoại và 4G vẫn chịu được.
+  // Mỗi người có đúng một đường nối (tới Cloudflare): rớt thì nối lại, người khác tự nhận lại luồng mới.
+  const SFU = { on: false, pc: null, pub: null, ready: false, gen: 0, born: 0, since: 0, q: Promise.resolve(), mids: new Map(), warned: false };
+  const sfuAsk = (q) => new Promise((ok, no) => {
+    const tm = setTimeout(() => no(new Error('timeout')), 20000);
+    socket.emit('sfu', q, (r) => { clearTimeout(tm); r?.error ? no(new Error(r.error)) : ok(r || {}); });
+  });
+  // Cloudflare chỉ nhận một lần đàm phán mỗi lúc: xếp hàng mọi thao tác
+  const sfuRun = (fn) => (SFU.q = SFU.q.then(fn).catch((e) => console.warn('sfu', e)));
+  // Luồng giữ chỗ khi chưa bật micro/camera: Cloudflare cần biết trước có luồng tiếng và luồng hình
+  function blankTrack(kind) {
+    if (kind === 'audio') { audioCtx ||= new AudioContext(); return audioCtx.createMediaStreamDestination().stream.getAudioTracks()[0]; }
+    const c = document.createElement('canvas'); c.width = 16; c.height = 16; c.getContext('2d').fillRect(0, 0, 16, 16);
+    return c.captureStream(1).getVideoTracks()[0];
+  }
+  function sfuStop() {
+    SFU.gen++; SFU.ready = false; SFU.pub = null; SFU.mids.clear(); SFU.warned = false;
+    try { SFU.pc?.close(); } catch { /* */ }
+    SFU.pc = null; SFU.q = Promise.resolve();
+  }
+  async function sfuStart() {
+    sfuStop();
+    const gen = SFU.gen, pc = new RTCPeerConnection({ ...ICE, bundlePolicy: 'max-bundle' });
+    Object.assign(SFU, { pc, born: Date.now(), since: Date.now() });
+    // đường nối cũ đã bỏ: mọi luồng đã nhận phải xin lại
+    for (const p of S.peers.values()) if (p.sfu) { p.ver = p.want = null; p.mids = []; }
+    pc.ontrack = (e) => { const m = SFU.mids.get(e.transceiver?.mid); if (m && gen === SFU.gen) sfuGotTrack(m.id, e.track); };
+    pc.onconnectionstatechange = () => {
+      SFU.since = Date.now();
+      if (pc.connectionState === 'connected') { SFU.warned = false; $$('#rtcAudio audio').forEach((a) => playTile(a)); }
+    };
+    const ph = [S.micTrack ? null : blankTrack('audio'), S.screenTrack || (S.camOn && S.camTrack) ? null : blankTrack('video')];
+    const a = pc.addTransceiver(S.micTrack || ph[0], { direction: 'sendonly' });
+    const v = pc.addTransceiver(S.screenTrack || (S.camOn && S.camTrack) || ph[1], { direction: 'sendonly' });
+    SFU.pub = { aSender: a.sender, vSender: v.sender, isSfu: true };
+    await sfuRun(async () => {
+      await sfuAsk({ a: 'new' });
+      if (gen !== SFU.gen) return;
+      await pc.setLocalDescription(await pc.createOffer());
+      const r = await sfuAsk({ a: 'push', sdp: pc.localDescription, tracks: [{ mid: a.mid, trackName: 'a' }, { mid: v.mid, trackName: 'v' }] });
+      if (gen !== SFU.gen) return;
+      await pc.setRemoteDescription(r.sdp);
+      SFU.ready = true;
+    });
+    if (gen !== SFU.gen) return;
+    if (SFU.pub) applyLocalTracks(SFU.pub);
+    ph.forEach((tr) => tr?.stop());
+    if (SFU.ready) for (const u of S.users.values()) sfuSync(u.id);
+  }
+  function sfuPeer(id) {
+    const audio = h('audio', { autoplay: '', playsinline: '' });
+    rtcAudioBox().append(audio);
+    const p = { sfu: true, pc: null, stream: new MediaStream(), audio, mids: [], ver: null, want: null, askAt: 0, born: Date.now() };
+    S.peers.set(id, p);
+    const v = $(`#tile-${CSS.escape(id)} video`); if (v) v.srcObject = p.stream;
+    return p;
+  }
+  /** Nhận luồng của một người (hoặc nhận lại khi người đó nối lại với Cloudflare) */
+  function sfuSync(id) {
+    const u = S.users.get(id);
+    if (!SFU.on || !SFU.ready || !S.callReady || !u?.inCall || !u.sfu || id === S.me?.id) return;
+    const p = S.peers.get(id) || sfuPeer(id);
+    if (p.ver === u.sfu || p.want === u.sfu) return;
+    p.want = u.sfu; p.askAt = Date.now();
+    const gen = SFU.gen;
+    sfuRun(() => gen === SFU.gen && sfuPull(id, u.sfu, p));
+  }
+  async function sfuPull(id, ver, p) {
+    const pc = SFU.pc, gen = SFU.gen;
+    if (S.peers.get(id) !== p || p.want !== ver || !SFU.ready) return;
+    if (p.mids.length) { const old = p.mids; p.mids = []; await sfuClose(old).catch(() => {}); }
+    p.stream.getTracks().forEach((tr) => p.stream.removeTrack(tr));
+    let r;
+    try { r = await sfuAsk({ a: 'pull', from: id }); } catch (e) { p.want = null; throw e; }
+    if (gen !== SFU.gen) return;
+    const got = (r.tracks || []).filter((x) => x.mid && !x.error);
+    for (const x of got) SFU.mids.set(x.mid, { id, kind: x.trackName });
+    p.mids = got.map((x) => x.mid);
+    if (r.renego && r.sdp) {
+      await pc.setRemoteDescription(r.sdp);
+      await pc.setLocalDescription(await pc.createAnswer());
+      await sfuAsk({ a: 'renego', sdp: pc.localDescription });
+    }
+    if (gen !== SFU.gen) return;
+    if (S.peers.get(id) !== p) { if (p.mids.length) await sfuClose(p.mids).catch(() => {}); return; }
+    p.ver = r.ver === ver ? ver : r.ver; // nếu người đó vừa nối lại, vòng kiểm tra sẽ nhận bản mới
+    p.want = null;
+  }
+  async function sfuClose(mids) {
+    const pc = SFU.pc; if (!pc || !mids.length) return;
+    for (const tr of pc.getTransceivers()) if (mids.includes(tr.mid)) { try { tr.stop(); } catch { /* */ } }
+    mids.forEach((m) => SFU.mids.delete(m));
+    await pc.setLocalDescription(await pc.createOffer());
+    const r = await sfuAsk({ a: 'close', mids, sdp: pc.localDescription });
+    if (r.sdp && pc === SFU.pc) await pc.setRemoteDescription(r.sdp);
+  }
+  function sfuGotTrack(id, track) {
+    const p = S.peers.get(id); if (!p) return;
+    p.stream.getTracks().filter((x) => x.kind === track.kind).forEach((x) => p.stream.removeTrack(x));
+    p.stream.addTrack(track);
+    if (track.kind === 'audio') { p.audio.srcObject = new MediaStream([track]); playTile(p.audio); meters.delete(id); watchLevel(id); }
+    const v = $(`#tile-${CSS.escape(id)} video`);
+    if (v) { v.srcObject = null; v.srcObject = p.stream; playTile(v); }
+    applyVolumes();
+  }
+  function sfuWatch(now) {
+    const st = SFU.pc?.connectionState;
+    const bad = !SFU.pc || st === 'failed' || st === 'closed' || (st === 'disconnected' && now - SFU.since > 8000) || (!SFU.ready && now - SFU.born > 25000);
+    if (bad && now - SFU.born > 5000) return void sfuStart();
+    if (!SFU.ready) {
+      if (now - SFU.born > 30000 && !SFU.warned) { SFU.warned = true; toast(t('call.sfuSlow'), { ms: 12000 }); }
+      return;
+    }
+    for (const u of S.users.values()) {
+      if (!u.inCall || u.id === S.me.id) continue;
+      const p = S.peers.get(u.id);
+      if (p?.want && now - p.askAt > 20000) p.want = null; // nhận luồng không xong: thử lại
+      sfuSync(u.id);
+      if (p?.ver === u.sfu) { linkSince.delete(u.id); continue; }
+      if (!linkSince.has(u.id)) linkSince.set(u.id, now);
+      if (now - linkSince.get(u.id) > 40000 && !linkWarned.has(u.id)) { linkWarned.add(u.id); toast(t('call.noLink', { name: u.name }), { ms: 12000 }); }
+    }
+  }
 
   // controls
   async function setMic(on) {
