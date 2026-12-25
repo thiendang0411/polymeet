@@ -2186,10 +2186,11 @@
       const p = S.peers.get(u.id), st = p?.pc.connectionState;
       if (st === 'connected') continue;
       if (!linkSince.has(u.id)) linkSince.set(u.id, now);
-      const bad = !p || st === 'failed' || st === 'closed' || (st === 'disconnected' && now - p.since > 6000) || now - p.born > 18000;
-      if (bad && (!p || now - p.born > 5000)) {
+      const age = p ? now - p.born : Infinity;
+      const bad = !p || st === 'failed' || st === 'closed' || (st === 'disconnected' && now - p.since > 8000) || age > 25000;
+      if (bad && age > 4000) {
         if (iLead(u.id)) createPeer(u.id, true);
-        else if (now - (asked.get(u.id) || 0) > 9000) { asked.set(u.id, now); socket.emit('signal', { to: u.id, data: { ring: true } }); }
+        else if (now - (asked.get(u.id) || 0) > 12000) { asked.set(u.id, now); socket.emit('signal', { to: u.id, data: { ring: true } }); }
       }
       if (now - linkSince.get(u.id) > 40000 && !linkWarned.has(u.id)) { linkWarned.add(u.id); toast(t('call.noLink', { name: u.name }), { ms: 12000 }); }
     }
@@ -2215,7 +2216,8 @@
       if (data.ring) {
         // bên kia chưa nối được với mình: mình là bên dẫn thì mời lại (trừ khi vừa mời xong)
         const st = peer?.pc.connectionState;
-        if (st === 'connected' || (peer && Date.now() - peer.born < 5000)) return;
+        if (st === 'connected') return;
+        if (peer && st !== 'failed' && st !== 'closed' && Date.now() - peer.born < 25000) return; // đang nối dở: để nó nối xong
         addTile(from); createPeer(from, true);
       } else if (data.sdp?.type === 'offer') {
         if (peer && peer.pc.signalingState === 'have-local-offer' && iLead(from)) return; // hai bên cùng mời: bên dẫn giữ lời mời của mình
