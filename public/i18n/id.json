@@ -808,5 +808,7 @@
  "call.noLink": "Tidak dapat terhubung ke {name}. Salah satu jaringan memblokir panggilan.",
  "call.sttPhone": "Di ponsel, teks suara dimatikan agar semua orang mendengar Anda dengan jelas. Aktifkan lewat tombol Teks jika perlu.",
  "call.sttPhoneOn": "Teks aktif. Di ponsel, orang lain mungkin tidak dapat mendengar Anda.",
- "call.sfuSlow": "Panggilan lambat tersambung. Periksa jaringan Anda, atau muat ulang halaman jika masih tidak terdengar."
+ "call.sfuSlow": "Panggilan lambat tersambung. Periksa jaringan Anda, atau muat ulang halaman jika masih tidak terdengar.",
+ "call.backStay": "Anda masih dalam panggilan. Untuk keluar, ketuk tombol merah Keluar.",
+ "room.backStay": "Anda masih di ruang rapat. Untuk keluar, gunakan tombol Keluar ruangan."
 }

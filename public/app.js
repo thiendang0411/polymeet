@@ -401,7 +401,7 @@
     connect();
   });
   socket.on('denied', () => { S.knocking = false; notice('err.deniedTitle', 'err.denied'); });
-  socket.on('kicked', ({ by }) => { S.joined = false; sessionStorage.removeItem('pm_in'); teardownCall(false); notice('err.kickedTitle', 'err.kicked', { by }); });
+  socket.on('kicked', ({ by }) => { S.joined = false; sessionStorage.removeItem('pm_in'); sessionStorage.removeItem('pm_call'); teardownCall(false); notice('err.kickedTitle', 'err.kicked', { by }); });
   socket.on('connect', () => {
     socket.emit('hello', { did: S.did, name: S.name });
     if (S.joined) { S.joined = false; S.back = true; connect(); } else if (S.knocking) connect();
@@ -412,6 +412,28 @@
     if (!socket.connected) { if (S.joined || S.knocking || !S.roomId) socket.connect(); } else if (S.joined) socket.emit('vis', { on: true });
   }
   document.addEventListener('visibilitychange', wake);
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) setTimeout(resumeMedia, 300); });
+  addEventListener('pageshow', () => setTimeout(resumeMedia, 300));
+  let resuming = false;
+  async function resumeMedia() {
+    if (!S.inCall || resuming) return;
+    resuming = true;
+    try {
+      if (!S.micTrack || S.micTrack.readyState === 'ended') {
+        try {
+          const st = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true } });
+          S.micTrack = st.getAudioTracks()[0]; S.micTrack.enabled = S.micOn;
+          forEachPeer(applyLocalTracks); meters.delete(S.me?.id); watchLevel(S.me.id);
+          if (S.micOn) { stopStt(); startStt(); }
+        } catch { /* */ }
+      }
+      if (S.camOn && !S.screenOn && (!S.camRaw || S.camRaw.readyState === 'ended' || S.camRaw.muted)) {
+        camStop();
+        if (await camStart()) { forEachPeer(applyLocalTracks); refreshLocalVideo(); }
+      }
+      $$('#grid video, #rtcAudio audio').forEach((v) => v.srcObject && v.paused && v.play?.().catch(() => {}));
+    } finally { resuming = false; }
+  }
   addEventListener('pageshow', wake); addEventListener('online', wake); addEventListener('focus', wake);
   // đang họp thì giữ máy chủ không ngủ (gói miễn phí ngủ sau 15 phút không có lượt truy cập)
   setInterval(() => { if (S.joined) fetch('/healthz').catch(() => {}); }, 5 * 60e3);
@@ -437,6 +459,7 @@
     const resend = unsent.filter((m) => !have.has(m.cid));
     for (const m of resend) { m.from = S.me.id; S.pending.set(m.cid, m); S.msgs.set(m.id, m); }
     sessionStorage.setItem('pm_in', S.roomId);
+    armBackGuard();
     if (S.conv !== 'group' && !S.dmOpen.has(S.conv) && !userByUid(S.conv)) S.conv = 'group';
     if (!back || $('#app').classList.contains('hidden')) show('app');
     if (!back && innerWidth <= 1200) $('#app').classList.add('no-panel');
@@ -450,7 +473,7 @@
     S.tasks = res.tasks || []; renderTasks();
     renderCatchup(res.late || 0);
     renderClock();
-    if (wasInCall) joinCall();
+    if (wasInCall || sessionStorage.getItem('pm_call') === S.roomId) joinCall();
     renderMeets();
     if (back) {
       if (keepScroll != null) $('#messages').scrollTop = keepScroll;
@@ -1986,7 +2009,7 @@
     // người khác sẽ không nghe được tiếng mình. Nên mặc định tắt phụ đề trên điện thoại.
     // (nghe ở máy chủ thì không giành micro: điện thoại vẫn bật phụ đề được)
     if (SR && noHover() && !srvStt()) { S.sttOn = false; toast(t('call.sttPhone'), { ms: 9000 }); }
-    S.inCall = true; document.body.classList.add('calling'); setTimeout(() => dispatchEvent(new Event('resize')), 60);
+    S.inCall = true; document.body.classList.add('calling'); sessionStorage.setItem('pm_call', S.roomId); setTimeout(() => dispatchEvent(new Event('resize')), 60);
     const app = $('#app');
     app.classList.add('in-call'); app.classList.add('no-panel');
     $('#stage').classList.remove('hidden');
@@ -2018,7 +2041,7 @@
     if (document.fullscreenElement) document.exitFullscreen?.().catch(() => {});
     if (notify && S.joined) socket.emit('update-me', { inCall: false });
   }
-  $('#cLeave').onclick = () => { teardownCall(true); renderCallCard(); toast(t('call.left')); };
+  $('#cLeave').onclick = () => { sessionStorage.removeItem('pm_call'); teardownCall(true); renderCallCard(); toast(t('call.left')); };
   $('#cExpand').onclick = () => {
     if (document.fullscreenElement) document.exitFullscreen?.();
     else $('#stage').requestFullscreen?.().catch(() => showChat(false));
@@ -2032,6 +2055,8 @@
   });
 
   // tiles
+  // iPhone/iPad: Safari không cho trang web giữ camera và hình cuộc gọi khi thu nhỏ hoặc chạy nền
+  const appleMobile = () => /iPad|iPhone|iPod/.test(navigator.userAgent) || (/Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1);
   function addTile(id, isMe = false) {
     if (byId(`tile-${id}`)) return;
     const u = S.users.get(id); if (!u) return;
@@ -2045,7 +2070,7 @@
         !isMe ? h('button', { class: 'lm', title: t('menu.localMute'), html: icon('volumeX'), onclick: () => { const x = S.users.get(id); if (x) toggleLocalMute(x); } }) : '',
         !isMe ? h('button', { title: t('people.actions'), html: icon('more'), onclick: (e) => { const x = S.users.get(id); if (x) openUserMenu(x, e.currentTarget); } }) : '',
         h('button', { title: t('call.fullscreen'), html: icon('full'), onclick: () => tile.requestFullscreen?.() }),
-        h('button', { title: t('call.pip'), html: icon('pip'), onclick: () => video.requestPictureInPicture?.().catch(() => toast(t('err.pip'))) }),
+        appleMobile() ? '' : h('button', { title: t('call.pip'), html: icon('pip'), onclick: () => video.requestPictureInPicture?.().catch(() => toast(t('err.pip'))) }),
       ));
     $('#grid').append(tile);
     const p = S.peers.get(id); if (p) { video.srcObject = p.stream; playTile(video); }
@@ -2425,7 +2450,8 @@
     let st; try { st = await ask(id ? { ...size, deviceId: { exact: id } } : { ...size, facingMode: 'user' }); }
     catch { try { st = await ask(true); } catch { toast(t('err.noCam')); return false; } } // camera đã chọn không còn cắm: dùng camera khác
     S.camRaw = S.camTrack = st.getVideoTracks()[0];
-    S.camRaw.onended = () => { if (S.camOn) setCam(false); else camStop(); };
+    // iPhone dừng camera khi trang chạy nền: giữ trạng thái bật, quay lại trang thì tự mở lại camera
+    S.camRaw.onended = () => { if (document.hidden && S.camOn) return void camStop(); if (S.camOn) setCam(false); else camStop(); };
     S.onCamOut?.(); await camApply(); return !!S.camRaw;
   }
   function camStop() { camGen++; camFx?.stop(); camFx = null; if (S.camRaw) S.camRaw.onended = null; S.camRaw?.stop(); S.camTrack = S.camRaw = null; }
@@ -2632,7 +2658,7 @@
   }
   function srvArm() {
     let rec;
-    try { rec = new MediaRecorder(new MediaStream([srv.track]), { mimeType: srvMime() || undefined, audioBitsPerSecond: 32000 }); } catch { return void srvStop(); }
+    try { rec = new MediaRecorder(new MediaStream([srv.track]), { mimeType: srvMime() || undefined, audioBitsPerSecond: 48000 }); } catch { return void srvStop(); }
     rec.chunks = []; rec.ondataavailable = (e) => e.data?.size && rec.chunks.push(e.data);
     try { rec.start(); } catch { return void srvStop(); }
     Object.assign(srv, { rec, heard: false, speechMs: 0, silenceMs: 0, segMs: 0 });
@@ -2662,7 +2688,10 @@
     srv.segMs += dt;
     if (loud) { srv.speechMs += dt; srv.silenceMs = 0; srv.heard = true; } else srv.silenceMs += dt;
     if (!srv.heard) { if (srv.segMs > 2500) srvCut(false); return; } // chưa nói gì: bỏ đoạn im lặng, ghi lại
-    if (srv.silenceMs > 700 || (srv.segMs > 12000 && srv.silenceMs > 250) || srv.segMs > 20000) srvCut(true);
+    // ngừng ~0,9 giây là hết câu; câu quá ngắn (vài tiếng) thì chờ nối với câu sau để có ngữ cảnh, nghe đúng hơn;
+    // nói liền một mạch thì cắt ở chỗ ngừng ngắn sau 15 giây
+    const short = srv.speechMs < 1200;
+    if ((srv.silenceMs > 900 && !short) || srv.silenceMs > 2200 || (srv.segMs > 15000 && srv.silenceMs > 300) || srv.segMs > 25000) srvCut(true);
   }
   function srvStop() {
     if (!srv.on) return;
@@ -3003,7 +3032,14 @@
     $('#floaters').append(f); setTimeout(() => f.remove(), 3100);
   });
 
-  addEventListener('popstate', () => location.reload());
+  // Vuốt quay lại (iPhone) hoặc bấm Back khi đang trong phòng: không rời cuộc họp, chỉ nhắc dùng nút Rời.
+  // Mỗi lần vào phòng đặt sẵn một bước "giữ chỗ" trong lịch sử để cú vuốt chỉ quay về bước đó.
+  function armBackGuard() { if (!history.state?.pmGuard) history.pushState({ pmGuard: true }, '', location.href); }
+  addEventListener('popstate', () => {
+    if (S.joined && location.pathname === `/r/${S.roomId}`) { armBackGuard(); toast(t(S.inCall ? 'call.backStay' : 'room.backStay'), { ms: 5000 }); return; }
+    if (S.joined) { history.pushState({ pmGuard: true }, '', `/r/${S.roomId}`); toast(t(S.inCall ? 'call.backStay' : 'room.backStay'), { ms: 5000 }); return; }
+    location.reload();
+  });
   applyPrefs();
   // ================= Cài PolyMeet thành ứng dụng =================
   let installEvt = null;

@@ -45,7 +45,8 @@ async function transcribe(buf, { mime, lang, prompt }) {
   const r = await fetch(url, { method: 'POST', headers, body: fd, signal: AbortSignal.timeout(20000) });
   const j = await r.json().catch(() => ({}));
   if (!r.ok) throw new Error(`${p} ${r.status} ${JSON.stringify(j.detail || j.error || j).slice(0, 160)}`);
-  const text = String(j.text || '').replace(/\s+/g, ' ').trim();
+  // tiếng ồn hay làm bộ nghe lặp một từ nhiều lần: giữ lại tối đa 2 lần
+  const text = String(j.text || '').replace(/\s+/g, ' ').trim().replace(/(?<![\p{L}\p{N}])([\p{L}\p{N}']+)(?:[,.\s]+\1(?![\p{L}\p{N}])){2,}/giu, '$1, $1');
   return ghost(text) ? '' : text;
 }
 

@@ -808,5 +808,7 @@
  "call.noLink": "Impossibile connettersi a {name}. Una delle reti sta bloccando la chiamata.",
  "call.sttPhone": "Sul telefono i sottotitoli vocali sono disattivati perché tutti ti sentano bene. Attivali con il pulsante Sottotitoli se serve.",
  "call.sttPhoneOn": "Sottotitoli attivi. Sul telefono gli altri potrebbero non sentirti.",
- "call.sfuSlow": "La chiamata si sta collegando lentamente. Controlla la rete o ricarica la pagina se non senti ancora nessuno."
+ "call.sfuSlow": "La chiamata si sta collegando lentamente. Controlla la rete o ricarica la pagina se non senti ancora nessuno.",
+ "call.backStay": "Sei ancora nella chiamata. Per uscire, tocca il pulsante rosso Esci.",
+ "room.backStay": "Sei ancora nella stanza. Per uscire, usa il pulsante Esci dalla stanza."
 }
