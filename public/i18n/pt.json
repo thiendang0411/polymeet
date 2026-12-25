@@ -810,5 +810,7 @@
  "call.sttPhoneOn": "Legendas ativadas. No celular, os outros podem não ouvir você.",
  "call.sfuSlow": "A chamada está demorando para conectar. Verifique sua rede ou recarregue a página se ainda não ouvir ninguém.",
  "call.backStay": "Você ainda está na chamada. Para sair, toque no botão vermelho Sair.",
- "room.backStay": "Você ainda está na sala. Para sair, use o botão Sair da sala."
+ "room.backStay": "Você ainda está na sala. Para sair, use o botão Sair da sala.",
+ "call.mini": "Minimizar (janela flutuante)",
+ "call.miniClose": "Fechar janela mini"
 }

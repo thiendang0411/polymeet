@@ -2026,7 +2026,7 @@
     refreshControls(); renderCallCard(); startStt(); updateStage(); renderRoom();
   }
   function teardownCall(notify) {
-    stopStt(); stopSpeech(); screenPen?.detach();
+    stopStt(); stopSpeech(); screenPen?.detach(); closeMini();
     sfuStop(true);
     for (const id of [...S.peers.keys()]) closePeer(id);
     [S.micTrack, S.screenTrack].forEach((tr) => tr?.stop()); camStop();
@@ -2070,13 +2070,79 @@
         !isMe ? h('button', { class: 'lm', title: t('menu.localMute'), html: icon('volumeX'), onclick: () => { const x = S.users.get(id); if (x) toggleLocalMute(x); } }) : '',
         !isMe ? h('button', { title: t('people.actions'), html: icon('more'), onclick: (e) => { const x = S.users.get(id); if (x) openUserMenu(x, e.currentTarget); } }) : '',
         h('button', { title: t('call.fullscreen'), html: icon('full'), onclick: () => tile.requestFullscreen?.() }),
-        appleMobile() ? '' : h('button', { title: t('call.pip'), html: icon('pip'), onclick: () => video.requestPictureInPicture?.().catch(() => toast(t('err.pip'))) }),
+        appleMobile()
+          ? h('button', { title: t('call.mini'), html: icon('pip'), onclick: () => openMini(id) })
+          : h('button', { title: t('call.pip'), html: icon('pip'), onclick: () => video.requestPictureInPicture?.().catch(() => toast(t('err.pip'))) }),
       ));
     $('#grid').append(tile);
     const p = S.peers.get(id); if (p) { video.srcObject = p.stream; playTile(video); }
     if (isMe) { refreshLocalVideo(); watchLevel(id); }
     updateTile(id); layoutGrid(); applyVolumes();
   }
+  // ---- Ô hình nhỏ nổi trong trang (iPhone/iPad không chạy được "hình trong hình" của cuộc gọi web) ----
+  // Nổi trên mọi phần của trang (chat, danh sách người...), kéo đi đâu cũng được, thả ra thì tự dạt vào mép gần nhất.
+  // Chạm một lần: phóng to / thu nhỏ ô. Nút ×: đóng.
+  let mini = null;
+  function openMini(id) {
+    closeMini();
+    const u = S.users.get(id); if (!u) return;
+    const video = h('video', { autoplay: '', playsinline: '' }); video.muted = true;
+    const box = h('div', { class: 'mini-view', role: 'dialog', 'aria-label': t('call.mini') },
+      video, h('div', { class: 'mini-av' }, avatar(u, 'lg')),
+      h('div', { class: 'mini-name' }),
+      h('button', { class: 'mini-x', title: t('call.miniClose'), 'aria-label': t('call.miniClose'), html: icon('x'), onclick: (e) => { e.stopPropagation(); closeMini(); } }));
+    document.body.append(box);
+    mini = { id, box, video, timer: setInterval(syncMini, 800) };
+    const pos = S.miniPos || { x: innerWidth - 12 - box.offsetWidth, y: innerHeight - 120 - box.offsetHeight };
+    placeMini(pos.x, pos.y);
+    dragMini(box);
+    syncMini();
+  }
+  function closeMini() { if (!mini) return; clearInterval(mini.timer); mini.video.srcObject = null; mini.box.remove(); mini = null; }
+  function syncMini() {
+    if (!mini) return;
+    const u = S.users.get(mini.id);
+    if (!S.inCall || !u || !u.inCall) return closeMini();
+    const src = $(`#tile-${CSS.escape(mini.id)} video`)?.srcObject || null;
+    if (mini.video.srcObject !== src) mini.video.srcObject = src;
+    if (src && mini.video.paused) mini.video.play?.().catch(() => {});
+    mini.box.classList.toggle('has-video', !!(u.cam || u.screen) && !!src);
+    mini.box.classList.toggle('self', mini.id === S.me?.id && !u.screen);
+    $('.mini-name', mini.box).textContent = mini.id === S.me?.id ? t('people.you') : u.name;
+  }
+  function placeMini(x, y) {
+    const b = mini.box, w = b.offsetWidth, hh = b.offsetHeight;
+    x = Math.max(8, Math.min(innerWidth - w - 8, x)); y = Math.max(8, Math.min(innerHeight - hh - 8, y));
+    b.style.left = `${x}px`; b.style.top = `${y}px`; S.miniPos = { x, y };
+  }
+  function dragMini(box) {
+    let sx = 0, sy = 0, ox = 0, oy = 0, moved = false, on = false;
+    box.addEventListener('pointerdown', (e) => {
+      if (e.target.closest('button')) return;
+      on = true; moved = false; sx = e.clientX; sy = e.clientY; ox = box.offsetLeft; oy = box.offsetTop;
+      box.setPointerCapture?.(e.pointerId); box.classList.add('dragging');
+    });
+    box.addEventListener('pointermove', (e) => {
+      if (!on) return;
+      const dx = e.clientX - sx, dy = e.clientY - sy;
+      if (Math.abs(dx) + Math.abs(dy) > 6) moved = true;
+      if (moved) placeMini(ox + dx, oy + dy);
+    });
+    const up = () => {
+      if (!on || !mini) return; on = false; box.classList.remove('dragging');
+      if (!moved) { // chạm: phóng to / thu nhỏ, giữ ô bám mép đang đứng và không tràn ra ngoài
+        const right = box.offsetLeft + box.offsetWidth / 2 > innerWidth / 2;
+        box.classList.add('dragging'); box.classList.toggle('big');
+        placeMini(right ? innerWidth : box.offsetLeft, box.offsetTop);
+        requestAnimationFrame(() => box.classList.remove('dragging'));
+        return;
+      }
+      const left = box.offsetLeft + box.offsetWidth / 2 < innerWidth / 2;
+      placeMini(left ? 8 : innerWidth, box.offsetTop); // dạt vào mép gần nhất
+    };
+    box.addEventListener('pointerup', up); box.addEventListener('pointercancel', up);
+  }
+  addEventListener('resize', () => mini && placeMini(mini.box.offsetLeft, mini.box.offsetTop));
   function removeTile(id) { closePeer(id); byId(`tile-${id}`)?.remove(); if (S.spotlight === id) S.spotlight = null; layoutGrid(); }
   function updateTile(id) {
     const tile = byId(`tile-${id}`); const u = S.users.get(id);

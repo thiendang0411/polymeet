@@ -810,5 +810,7 @@
  "call.sttPhoneOn": "Teks aktif. Di ponsel, orang lain mungkin tidak dapat mendengar Anda.",
  "call.sfuSlow": "Panggilan lambat tersambung. Periksa jaringan Anda, atau muat ulang halaman jika masih tidak terdengar.",
  "call.backStay": "Anda masih dalam panggilan. Untuk keluar, ketuk tombol merah Keluar.",
- "room.backStay": "Anda masih di ruang rapat. Untuk keluar, gunakan tombol Keluar ruangan."
+ "room.backStay": "Anda masih di ruang rapat. Untuk keluar, gunakan tombol Keluar ruangan.",
+ "call.mini": "Perkecil (jendela mengambang)",
+ "call.miniClose": "Tutup jendela kecil"
 }

@@ -810,5 +810,7 @@
  "call.sttPhoneOn": "Sous-titres activés. Sur téléphone, les autres risquent de ne pas vous entendre.",
  "call.sfuSlow": "La connexion à l’appel est lente. Vérifiez votre réseau ou rechargez la page si vous n’entendez toujours personne.",
  "call.backStay": "Vous êtes toujours dans l’appel. Pour quitter, touchez le bouton rouge Quitter.",
- "room.backStay": "Vous êtes toujours dans la salle. Pour partir, utilisez le bouton Quitter la salle."
+ "room.backStay": "Vous êtes toujours dans la salle. Pour partir, utilisez le bouton Quitter la salle.",
+ "call.mini": "Réduire (fenêtre flottante)",
+ "call.miniClose": "Fermer la mini-fenêtre"
 }

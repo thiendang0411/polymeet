@@ -810,5 +810,7 @@
  "call.sttPhoneOn": "Captions on. On phones, others may not be able to hear you.",
  "call.sfuSlow": "The call is taking a while to connect. Check your network, or reload the page if you still can’t hear anyone.",
  "call.backStay": "You’re still in the call. To leave, tap the red Leave button.",
- "room.backStay": "You’re still in the meeting room. To leave, use the Leave room button."
+ "room.backStay": "You’re still in the meeting room. To leave, use the Leave room button.",
+ "call.mini": "Minimize (floating window)",
+ "call.miniClose": "Close mini window"
 }

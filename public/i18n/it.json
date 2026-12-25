@@ -810,5 +810,7 @@
  "call.sttPhoneOn": "Sottotitoli attivi. Sul telefono gli altri potrebbero non sentirti.",
  "call.sfuSlow": "La chiamata si sta collegando lentamente. Controlla la rete o ricarica la pagina se non senti ancora nessuno.",
  "call.backStay": "Sei ancora nella chiamata. Per uscire, tocca il pulsante rosso Esci.",
- "room.backStay": "Sei ancora nella stanza. Per uscire, usa il pulsante Esci dalla stanza."
+ "room.backStay": "Sei ancora nella stanza. Per uscire, usa il pulsante Esci dalla stanza.",
+ "call.mini": "Riduci (finestra mobile)",
+ "call.miniClose": "Chiudi mini finestra"
 }

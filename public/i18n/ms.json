@@ -810,5 +810,7 @@
  "call.sttPhoneOn": "Sari kata dihidupkan. Di telefon, orang lain mungkin tidak dapat mendengar anda.",
  "call.sfuSlow": "Panggilan lambat bersambung. Semak rangkaian anda, atau muat semula halaman jika masih tidak kedengaran.",
  "call.backStay": "Anda masih dalam panggilan. Untuk keluar, ketik butang merah Keluar.",
- "room.backStay": "Anda masih dalam bilik mesyuarat. Untuk keluar, gunakan butang Keluar bilik."
+ "room.backStay": "Anda masih dalam bilik mesyuarat. Untuk keluar, gunakan butang Keluar bilik.",
+ "call.mini": "Kecilkan (tetingkap terapung)",
+ "call.miniClose": "Tutup tetingkap kecil"
 }

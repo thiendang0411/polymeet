@@ -810,5 +810,7 @@
  "call.sttPhoneOn": "Subtítulos activados. En el móvil, puede que los demás no le oigan.",
  "call.sfuSlow": "La llamada tarda en conectarse. Revisa tu red o recarga la página si sigues sin oír a nadie.",
  "call.backStay": "Sigues en la llamada. Para salir, toca el botón rojo Salir.",
- "room.backStay": "Sigues en la sala. Para salir, usa el botón Salir de la sala."
+ "room.backStay": "Sigues en la sala. Para salir, usa el botón Salir de la sala.",
+ "call.mini": "Minimizar (ventana flotante)",
+ "call.miniClose": "Cerrar ventana mini"
 }

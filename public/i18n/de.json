@@ -810,5 +810,7 @@
  "call.sttPhoneOn": "Untertitel an. Auf dem Handy hören andere Sie möglicherweise nicht.",
  "call.sfuSlow": "Der Anruf verbindet sich langsam. Prüfen Sie Ihr Netzwerk oder laden Sie die Seite neu, wenn Sie weiterhin niemanden hören.",
  "call.backStay": "Sie sind noch im Anruf. Zum Verlassen tippen Sie auf die rote Taste „Verlassen“.",
- "room.backStay": "Sie sind noch im Besprechungsraum. Zum Verlassen nutzen Sie „Raum verlassen“."
+ "room.backStay": "Sie sind noch im Besprechungsraum. Zum Verlassen nutzen Sie „Raum verlassen“.",
+ "call.mini": "Minimieren (schwebendes Fenster)",
+ "call.miniClose": "Minifenster schließen"
 }
